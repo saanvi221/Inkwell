@@ -165,7 +165,7 @@ ON posts
 USING gin (
     to_tsvector(
         'english',
-        coalesce(title, '') || ' ' || coalesce(subtitle, '') || ' ' || coalesce(body_markdown, '')
+        coalesce(title, '') || ' ' || coalesce(excerpt, '') || ' ' || coalesce(body_html, '')
     )
 );
 """

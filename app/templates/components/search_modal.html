@@ -1,0 +1,40 @@
+<div class="cmd-backdrop" id="search-modal-backdrop" aria-hidden="true">
+  <div
+    class="cmd-modal"
+    id="search-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="search-modal-label"
+  >
+    <div class="cmd-header">
+      <span class="cmd-icon" aria-hidden="true">⌕</span>
+      <label for="search-modal-input" id="search-modal-label" class="sr-only">Search Inkwell articles</label>
+      <input
+        type="search"
+        id="search-modal-input"
+        class="cmd-input"
+        placeholder="Search essays by title, topic, or content..."
+        autocomplete="off"
+        spellcheck="false"
+      >
+      <div class="cmd-telemetry" id="search-telemetry" hidden>
+        <span class="cmd-badge" id="search-mode-badge">GIN-FTS</span>
+        <span class="cmd-badge" id="search-time-badge">0 ms</span>
+      </div>
+      <button type="button" class="cmd-esc" id="search-modal-close" aria-label="Close search">ESC</button>
+    </div>
+
+    <div class="cmd-results" id="search-results" role="listbox" aria-label="Search results">
+      <div class="cmd-empty" id="search-empty-state">
+        <p class="cmd-empty__title">Command Palette Search</p>
+        <p class="cmd-empty__hint">Type keywords to search published essays using PostgreSQL GIN full-text search.</p>
+      </div>
+    </div>
+
+    <div class="cmd-footer">
+      <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+      <span><kbd>↵</kbd> open essay</span>
+      <span><kbd>ESC</kbd> close</span>
+    </div>
+  </div>
+</div>

@@ -94,12 +94,12 @@ inkwell/
 
 ### Phase 2: Auth, 3-Tier RBAC, Keyset Pagination & GIN Full-Text Search
 
-- [ ] `/register`, `/login`, `/logout`, `/profile` with `scrypt` hashing, CSRF meta + `apiFetch()`, Flask-Limiter (`5/min` on auth)
-- [ ] `@login_required`, `@roles_required(*roles)`, ownership check helper (no IDOR)
-- [ ] `GET /api/posts?q=...` as the single endpoint for both base64 keyset cursor pagination (`(published_at, id) < (cursor_ts, cursor_id)` — zero `OFFSET`) and Command Palette search
-- [ ] Alembic migration adding PostgreSQL GIN index on `to_tsvector('english', ...)` (dialect-guarded)
-- [ ] Command Palette Search Modal (`/`, `⌘K`) with debounced fetch, keyboard navigation, and `<mark>` snippets
-- [ ] Verify: Cursor returns non-overlapping pages, non-admin gets `403`, rate limit triggers `429`.
+- [x] `/register`, `/login`, `/logout`, `/profile` with `scrypt` hashing, CSRF meta + `apiFetch()`, Flask-Limiter (`5/min` on auth)
+- [x] `@login_required`, `@roles_required(*roles)`, ownership check helper (no IDOR)
+- [x] `GET /api/posts?q=...` as the single endpoint for both base64 keyset cursor pagination (`(published_at, id) < (cursor_ts, cursor_id)` — zero `OFFSET`) and Command Palette search
+- [x] Alembic migration adding PostgreSQL GIN index on `to_tsvector('english', ...)` (dialect-guarded)
+- [x] Command Palette Search Modal (`/`, `⌘K`) with debounced fetch, keyboard navigation, and `<mark>` snippets
+- [x] Verify: Cursor returns non-overlapping pages, non-admin gets `403`, rate limit triggers `429`.
 
 ### Phase 3: Author Studio, nh3 XSS Guard, Admin Console & Redis Telemetry
 

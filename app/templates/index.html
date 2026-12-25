@@ -94,23 +94,39 @@
         </article>
       {% endfor %}
     </section>
+
+    <div class="posts-grid" id="feed-skeletons" hidden aria-hidden="true"></div>
+
+    {% if has_more and next_cursor %}
+      <div class="load-more-wrap" id="load-more-wrap">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          id="load-more-btn"
+          data-cursor="{{ next_cursor }}"
+          data-tag="{{ active_tag }}"
+        >
+          Load more articles
+        </button>
+      </div>
+    {% endif %}
   {% elif not featured_post %}
     <section class="empty-state" aria-label="Empty feed">
       <div class="empty-state__eyebrow">Fresh Edition</div>
       <h2 class="empty-state__title">No essays published yet</h2>
       <p class="empty-state__body">
-        The Inkwell database schema is live and connected. Once authors publish essays in Phase 3 or the seeder runs in Phase 4, articles will appear here.
+        The Inkwell database schema is live and connected. Publish essays as an author or run the Phase 4 seeder to populate the feed.
       </p>
       <a href="{{ url_for('health.health_check') }}" class="btn btn-secondary">Inspect /health</a>
     </section>
-
-    <template id="skeleton-card-template">
-      <div class="skeleton-card" aria-hidden="true">
-        <div class="skeleton skeleton-media"></div>
-        <div class="skeleton skeleton-line skeleton-line--title"></div>
-        <div class="skeleton skeleton-line"></div>
-        <div class="skeleton skeleton-line skeleton-line--short"></div>
-      </div>
-    </template>
   {% endif %}
+
+  <template id="skeleton-card-template">
+    <div class="skeleton-card" aria-hidden="true">
+      <div class="skeleton skeleton-media"></div>
+      <div class="skeleton skeleton-line skeleton-line--title"></div>
+      <div class="skeleton skeleton-line"></div>
+      <div class="skeleton skeleton-line skeleton-line--short"></div>
+    </div>
+  </template>
 {% endblock %}

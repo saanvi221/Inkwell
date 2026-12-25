@@ -35,14 +35,37 @@
 
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="{{ url_for('posts.index') }}" class="nav-link {% if request.endpoint == 'posts.index' %}is-active{% endif %}">Feed</a>
+        {% if current_user and has_endpoint('posts.studio') and current_user.role in ['author', 'admin'] %}
+          <a href="{{ url_for('posts.studio') }}" class="nav-link {% if request.endpoint and request.endpoint.startswith('posts.studio') %}is-active{% endif %}">Studio</a>
+        {% endif %}
+        {% if current_user and has_endpoint('admin.dashboard') and current_user.role == 'admin' %}
+          <a href="{{ url_for('admin.dashboard') }}" class="nav-link {% if request.endpoint and request.endpoint.startswith('admin.') %}is-active{% endif %}">Admin</a>
+        {% endif %}
+        {% if has_endpoint('benchmarks.index') %}
+          <a href="{{ url_for('benchmarks.index') }}" class="nav-link {% if request.endpoint == 'benchmarks.index' %}is-active{% endif %}">Benchmarks</a>
+        {% endif %}
         <a href="{{ url_for('health.health_check') }}" class="nav-link">Health</a>
       </nav>
 
       <div class="nav-actions">
-        <button type="button" class="kbd-pill" id="search-trigger" aria-label="Search articles (coming in Phase 2)" title="Search articles">
+        <button type="button" class="kbd-pill" id="search-trigger" aria-label="Search articles (/ or Ctrl+K)" title="Search articles (/ or Ctrl+K)">
           <span>Search</span>
           <kbd>/</kbd>
         </button>
+
+        {% if current_user %}
+          <a href="{{ url_for('auth.profile') }}" class="nav-link nav-user-link {% if request.endpoint == 'auth.profile' %}is-active{% endif %}">
+            @{{ current_user.username }}
+          </a>
+          <form method="post" action="{{ url_for('auth.logout') }}" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-secondary btn-sm">Sign out</button>
+          </form>
+        {% else %}
+          <a href="{{ url_for('auth.login') }}" class="nav-link">Sign in</a>
+          <a href="{{ url_for('auth.register') }}" class="btn btn-primary btn-sm">Get started</a>
+        {% endif %}
+
         <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle color theme" aria-pressed="false">
           <span data-theme-icon aria-hidden="true">☾</span>
         </button>
@@ -60,8 +83,27 @@
       <button type="button" class="icon-btn" id="mobile-menu-close" aria-label="Close menu">×</button>
     </div>
     <a href="{{ url_for('posts.index') }}" class="mobile-drawer__link">Editorial Feed</a>
+    <button type="button" class="mobile-drawer__link mobile-drawer__btn" id="mobile-search-trigger">Search Essays</button>
+    {% if current_user %}
+      <a href="{{ url_for('auth.profile') }}" class="mobile-drawer__link">Profile (@{{ current_user.username }})</a>
+      {% if has_endpoint('posts.studio') and current_user.role in ['author', 'admin'] %}
+        <a href="{{ url_for('posts.studio') }}" class="mobile-drawer__link">Author Studio</a>
+      {% endif %}
+      {% if has_endpoint('admin.dashboard') and current_user.role == 'admin' %}
+        <a href="{{ url_for('admin.dashboard') }}" class="mobile-drawer__link">Admin Console</a>
+      {% endif %}
+      <form method="post" action="{{ url_for('auth.logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-secondary btn-full">Sign out</button>
+      </form>
+    {% else %}
+      <a href="{{ url_for('auth.login') }}" class="mobile-drawer__link">Sign in</a>
+      <a href="{{ url_for('auth.register') }}" class="mobile-drawer__link">Create Account</a>
+    {% endif %}
     <a href="{{ url_for('health.health_check') }}" class="mobile-drawer__link">System Health</a>
   </aside>
+
+  {% include "components/search_modal.html" %}
 
   <div class="toast-container" id="toast-container" aria-live="polite">
     {% with messages = get_flashed_messages(with_categories=true) %}
@@ -84,7 +126,7 @@
   <footer class="site-footer">
     <div class="container site-footer__inner">
       <span>Inkwell — Editorial publishing platform built with Flask, PostgreSQL &amp; Redis.</span>
-      <span class="mono">Phase 1 Foundation</span>
+      <span class="mono">Keyset · GIN FTS · RBAC</span>
     </div>
   </footer>
 

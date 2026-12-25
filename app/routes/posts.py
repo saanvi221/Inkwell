@@ -3,32 +3,41 @@ from sqlalchemy import desc, select
 
 from app.extensions import db
 from app.models import Post, Tag
+from app.services.search import DEFAULT_LIMIT, encode_cursor
 
 posts_bp = Blueprint("posts", __name__)
 
 
 @posts_bp.get("/")
 def index():
-    """Render the editorial home feed with optional tag filtering."""
+    """Render the editorial home feed with optional tag filtering and initial keyset cursor."""
     active_tag = (request.args.get("tag") or "").strip().lower()
+    page_size = DEFAULT_LIMIT
 
     stmt = (
         select(Post)
-        .where(Post.status == "published")
+        .where(Post.status == "published", Post.published_at.is_not(None))
         .order_by(desc(Post.published_at), desc(Post.id))
-        .limit(25)
+        .limit(page_size + 1)
     )
     if active_tag:
         stmt = stmt.where(Post.tags.any(Tag.slug == active_tag))
 
-    posts = list(db.session.scalars(stmt).unique().all())
+    rows = list(db.session.scalars(stmt).unique().all())
+    has_more = len(rows) > page_size
+    page_posts = rows[:page_size]
+
+    next_cursor = None
+    if has_more and page_posts and page_posts[-1].published_at is not None:
+        next_cursor = encode_cursor(page_posts[-1].published_at, page_posts[-1].id)
+
     tags = list(db.session.scalars(select(Tag).order_by(Tag.name.asc()).limit(16)).all())
 
     featured_post = None
-    grid_posts = posts
-    if posts and not active_tag:
-        featured_post = next((p for p in posts if p.is_featured), posts[0])
-        grid_posts = [p for p in posts if p.id != featured_post.id]
+    grid_posts = page_posts
+    if page_posts and not active_tag:
+        featured_post = next((p for p in page_posts if p.is_featured), page_posts[0])
+        grid_posts = [p for p in page_posts if p.id != featured_post.id]
 
     return render_template(
         "index.html",
@@ -36,6 +45,8 @@ def index():
         posts=grid_posts,
         tags=tags,
         active_tag=active_tag,
+        next_cursor=next_cursor,
+        has_more=has_more,
     )
 
 

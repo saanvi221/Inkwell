@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+
+{% block title %}Sign In — Inkwell{% endblock %}
+
+{% block content %}
+  <section class="auth-shell">
+    <div class="auth-card">
+      <div class="hero__eyebrow">Account Access</div>
+      <h1 class="auth-title">Welcome back</h1>
+      <p class="auth-subtitle">Sign in to read, manage your profile, or write in the Author Studio.</p>
+
+      {% if error %}
+        <div class="form-alert" role="alert">{{ error }}</div>
+      {% endif %}
+
+      <form method="post" action="{{ url_for('auth.login') }}" class="auth-form" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if next_url %}
+          <input type="hidden" name="next" value="{{ next_url }}">
+        {% endif %}
+
+        <div class="form-field">
+          <label for="identifier" class="form-label">Email or username</label>
+          <input
+            type="text"
+            id="identifier"
+            name="identifier"
+            class="form-input"
+            value="{{ identifier }}"
+            autocomplete="username"
+            required
+            autofocus
+          >
+        </div>
+
+        <div class="form-field">
+          <label for="login-password" class="form-label">Password</label>
+          <div class="password-wrap">
+            <input
+              type="password"
+              id="login-password"
+              name="password"
+              class="form-input"
+              autocomplete="current-password"
+              required
+            >
+            <button
+              type="button"
+              class="password-toggle"
+              data-toggle-password="login-password"
+              aria-label="Show password"
+              aria-pressed="false"
+            >Show</button>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-full">Sign in</button>
+      </form>
+
+      <p class="auth-footer">
+        New to Inkwell? <a href="{{ url_for('auth.register') }}" class="auth-link">Create a reader account</a>
+      </p>
+    </div>
+  </section>
+{% endblock %}

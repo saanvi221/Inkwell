@@ -2,18 +2,17 @@ import os
 import secrets
 
 from dotenv import load_dotenv
-from flask import Flask, g, jsonify, render_template, request
+from flask import Flask, g, jsonify, render_template, request, session
 
 from app.config import config_by_name
 from app.extensions import cache, csrf, db, limiter, migrate
 
 
 def _ensure_secret_key() -> None:
-    """Populate SECRET_KEY into .env if missing or blank, without printing it."""
+    """Populate SECRET_KEY into process env if missing or blank, without printing it."""
     if (os.environ.get("SECRET_KEY") or "").strip():
         return
-    generated = secrets.token_hex(32)
-    os.environ["SECRET_KEY"] = generated
+    os.environ["SECRET_KEY"] = secrets.token_hex(32)
 
 
 def create_app(config_name: str | None = None) -> Flask:
@@ -30,7 +29,6 @@ def create_app(config_name: str | None = None) -> Flask:
     app = Flask(__name__, instance_relative_config=True)
     app.config.from_object(config_by_name[env_name])
 
-    # Re-evaluate dynamic environment overrides when testing or switching configs
     if config_name == "testing":
         app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
 
@@ -40,21 +38,41 @@ def create_app(config_name: str | None = None) -> Flask:
     limiter.init_app(app)
     csrf.init_app(app)
 
-    # Import models so Alembic sees all metadata
     from app import models  # noqa: F401
+    from app.routes.admin import admin_bp
+    from app.routes.api import api_bp
+    from app.routes.auth import auth_bp
     from app.routes.health import health_bp
     from app.routes.posts import posts_bp
 
     app.register_blueprint(health_bp)
+    app.register_blueprint(auth_bp)
     app.register_blueprint(posts_bp)
+    app.register_blueprint(api_bp)
+    app.register_blueprint(admin_bp)
 
     @app.before_request
-    def _assign_csp_nonce() -> None:
+    def _setup_request_context() -> None:
         g.csp_nonce = secrets.token_urlsafe(16)
+        g.current_user = None
+        user_id = session.get("user_id")
+        if user_id is not None:
+            user = db.session.get(models.User, user_id)
+            if user is not None and user.is_active:
+                g.current_user = user
+            else:
+                session.pop("user_id", None)
 
     @app.context_processor
     def _inject_template_globals() -> dict:
-        return {"csp_nonce": getattr(g, "csp_nonce", "")}
+        def has_endpoint(endpoint_name: str) -> bool:
+            return endpoint_name in app.view_functions
+
+        return {
+            "csp_nonce": getattr(g, "csp_nonce", ""),
+            "current_user": getattr(g, "current_user", None),
+            "has_endpoint": has_endpoint,
+        }
 
     @app.after_request
     def _apply_security_headers(response):
@@ -79,7 +97,7 @@ def create_app(config_name: str | None = None) -> Flask:
     def _register_error_handler(code: int, template_name: str, default_title: str) -> None:
         @app.errorhandler(code)
         def _handle_error(error):
-            if request.path.startswith("/api/"):
+            if request.path.startswith("/api/") or request.accept_mimetypes.best == "application/json":
                 return jsonify({"error": default_title, "status": code}), code
             return render_template(template_name, error=error), code
 
