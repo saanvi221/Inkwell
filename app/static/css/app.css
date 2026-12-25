@@ -1830,3 +1830,152 @@ img {
     display: none;
   }
 }
+
+/* Benchmarks Dashboard */
+.bench-env-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.bench-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.25rem;
+  margin-bottom: 1.75rem;
+}
+
+.bench-card,
+.bench-arch-card,
+.bench-details {
+  padding: 1.35rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.bench-card__title {
+  margin: 0 0 1rem;
+  font-family: var(--font-serif);
+  font-size: 1.35rem;
+}
+
+.bench-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.bench-bar-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  margin-bottom: 0.3rem;
+  color: var(--ink-secondary);
+}
+
+.bench-track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+
+.bench-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.bench-fill--baseline {
+  background: var(--muted);
+}
+
+.bench-fill--optimized {
+  background: var(--accent);
+}
+
+.bench-footnote {
+  margin: 1rem 0 0;
+  font-size: 0.78rem;
+  color: var(--accent);
+}
+
+.bench-arch-card {
+  margin-bottom: 1.5rem;
+}
+
+.bench-arch-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.bench-live-status {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.arch-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.arch-box {
+  fill: var(--surface-subtle);
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+}
+
+.arch-box--accent {
+  stroke: var(--accent);
+}
+
+.arch-line {
+  stroke: var(--muted);
+  stroke-width: 1.8;
+  stroke-dasharray: 4 3;
+}
+
+.arch-title {
+  fill: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.arch-sub {
+  fill: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.bench-details summary {
+  cursor: pointer;
+  font-size: 0.86rem;
+  color: var(--ink-secondary);
+}
+
+.bench-pre {
+  margin: 1rem 0 0;
+  padding: 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 900px) {
+  .bench-cards {
+    grid-template-columns: 1fr;
+  }
+}

@@ -512,6 +512,26 @@
     });
   }
 
+  function initBenchmarkProbe() {
+    const btn = document.getElementById("bench-probe-btn");
+    const statusEl = document.getElementById("bench-health-status");
+    if (!btn || !statusEl) return;
+
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        const res = await apiFetch("/health");
+        const data = await res.json();
+        const ms = res.headers.get("X-Response-Time-Ms") || "0";
+        statusEl.textContent = `DB: ${data.db} · Cache: ${data.cache_backend} (${data.cache}) · ${ms}ms`;
+      } catch (e) {
+        statusEl.textContent = "Health probe failed";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+
   window.Inkwell = {
     toast,
     apiFetch,
@@ -526,5 +546,6 @@
     initLoadMore();
     initCommandPalette(drawerApi);
     initAdminDeleteModal();
+    initBenchmarkProbe();
   });
 })();

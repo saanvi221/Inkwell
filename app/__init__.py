@@ -42,6 +42,7 @@ def create_app(config_name: str | None = None) -> Flask:
     from app.routes.admin import admin_bp
     from app.routes.api import api_bp
     from app.routes.auth import auth_bp
+    from app.routes.benchmarks import benchmarks_bp
     from app.routes.health import health_bp
     from app.routes.posts import posts_bp
     from app.services.telemetry import init_telemetry
@@ -53,6 +54,7 @@ def create_app(config_name: str | None = None) -> Flask:
     app.register_blueprint(posts_bp)
     app.register_blueprint(api_bp)
     app.register_blueprint(admin_bp)
+    app.register_blueprint(benchmarks_bp)
 
     @app.before_request
     def _setup_request_context() -> None:
