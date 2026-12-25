@@ -42,6 +42,7 @@ class BaseConfig:
 
     CACHE_DEFAULT_TIMEOUT = 300
     RATELIMIT_HEADERS_ENABLED = True
+    RATELIMIT_SWALLOW_ERRORS = True
 
     @staticmethod
     def _build_cache_and_limiter() -> dict:

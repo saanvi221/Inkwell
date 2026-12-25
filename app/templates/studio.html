@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+
+{% block title %}{{ 'Edit Essay' if post else 'New Essay' }} — Author Studio{% endblock %}
+
+{% block content %}
+  <div
+    class="studio-shell"
+    id="studio-app"
+    data-post-id="{{ post.id if post else '' }}"
+    data-post-status="{{ post.status if post else 'draft' }}"
+    data-initial-tags='{{ (post.tags | map(attribute="name") | list) | tojson if post else "[]" }}'
+  >
+    <div class="studio-topbar">
+      <div class="studio-topbar__left">
+        <a href="{{ url_for('posts.studio') }}" class="btn btn-secondary btn-sm">← Studio</a>
+        <span class="status-pill status-pill--{{ post.status if post else 'draft' }}" id="studio-status-pill">
+          {{ post.status if post else 'draft' }}
+        </span>
+        <span class="mono studio-meta-hint" id="studio-save-state">
+          {{ 'Loaded' if post else 'Unsaved draft' }} · Ctrl+S
+        </span>
+      </div>
+
+      <div class="studio-topbar__actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-save-draft">Save Draft</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-publish">
+          {{ 'Update & Publish' if post and post.status == 'published' else 'Publish' }}
+        </button>
+        {% if post and post.status == 'published' %}
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-unpublish">Unpublish</button>
+          <a href="{{ url_for('posts.post_detail', slug=post.slug) }}" class="btn btn-secondary btn-sm" id="btn-view-live">View</a>
+        {% endif %}
+        {% if post %}
+          <button
+            type="button"
+            class="btn btn-danger btn-sm js-delete-post"
+            data-post-id="{{ post.id }}"
+            data-post-title="{{ post.title }}"
+          >Delete</button>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="studio-meta-grid">
+      <div class="form-field">
+        <label for="studio-title" class="form-label">Title</label>
+        <input
+          type="text"
+          id="studio-title"
+          class="form-input studio-title-input"
+          placeholder="An architectural deep dive..."
+          value="{{ post.title if post else '' }}"
+        >
+      </div>
+
+      <div class="form-field">
+        <label for="studio-subtitle" class="form-label">Subtitle</label>
+        <input
+          type="text"
+          id="studio-subtitle"
+          class="form-input"
+          placeholder="Optional deck or summary line"
+          value="{{ post.subtitle or '' if post else '' }}"
+        >
+      </div>
+
+      <div class="form-field">
+        <label for="studio-cover-url" class="form-label">Cover Image URL (http/https)</label>
+        <input
+          type="url"
+          id="studio-cover-url"
+          class="form-input"
+          placeholder="https://images.example.com/cover.jpg"
+          value="{{ post.cover_image_url or '' if post else '' }}"
+        >
+      </div>
+
+      <div class="form-field">
+        <label for="studio-tag-input" class="form-label">Tags (Enter or comma)</label>
+        <div class="tag-pill-box" id="tag-pill-box">
+          <div class="tag-pill-list" id="tag-pill-list"></div>
+          <input
+            type="text"
+            id="studio-tag-input"
+            class="tag-pill-input"
+            placeholder="postgres, caching..."
+          >
+        </div>
+      </div>
+    </div>
+
+    <div class="cover-preview-wrap" id="cover-preview-wrap" {% if not post or not post.cover_image_url %}hidden{% endif %}>
+      <img
+        id="cover-preview-img"
+        src="{{ post.cover_image_url if post and post.cover_image_url else '' }}"
+        alt="Cover preview"
+        class="cover-preview-img"
+      >
+    </div>
+
+    <div class="studio-mobile-tabs" role="tablist">
+      <button type="button" class="btn btn-secondary btn-sm is-active" data-studio-tab="write">Write</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-studio-tab="preview">Preview</button>
+    </div>
+
+    <div class="studio-panes" id="studio-panes" data-active-tab="write">
+      <section class="studio-pane studio-pane--write">
+        <div class="md-toolbar" role="toolbar" aria-label="Markdown formatting">
+          <button type="button" class="md-tool" data-md="h2" title="Heading 2">H2</button>
+          <button type="button" class="md-tool" data-md="bold" title="Bold">B</button>
+          <button type="button" class="md-tool" data-md="italic" title="Italic">I</button>
+          <button type="button" class="md-tool" data-md="code" title="Code block">&lt;/&gt;</button>
+          <button type="button" class="md-tool" data-md="quote" title="Blockquote">“</button>
+          <button type="button" class="md-tool" data-md="list" title="Bullet list">• List</button>
+          <button type="button" class="md-tool" data-md="link" title="Link">Link</button>
+          <span class="mono md-read-time" id="studio-read-time">{{ post.reading_time_minutes if post else 1 }} min read</span>
+        </div>
+        <textarea
+          id="studio-markdown"
+          class="studio-textarea"
+          placeholder="Write your essay in Markdown..."
+          spellcheck="true"
+        >{{ post.body_markdown if post else '' }}</textarea>
+      </section>
+
+      <section class="studio-pane studio-pane--preview">
+        <div class="studio-preview-header">
+          <span class="mono">Sanitized Live Preview (nh3)</span>
+        </div>
+        <div class="prose studio-preview-body" id="studio-preview-body">
+          {% if post %}
+            {{ post.body_html | safe }}
+          {% else %}
+            <p class="preview-placeholder">Start typing Markdown on the left to see the sanitized preview...</p>
+          {% endif %}
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="delete-modal-backdrop" aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
+      <h2 class="modal-title" id="delete-modal-title">Delete essay?</h2>
+      <p class="modal-body" id="delete-modal-message">This permanently removes the essay and invalidates cached feeds.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="delete-modal-cancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="delete-modal-confirm">Delete permanently</button>
+      </div>
+    </div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/studio.js') }}" defer></script>
+{% endblock %}

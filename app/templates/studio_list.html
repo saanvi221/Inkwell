@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+
+{% block title %}Author Studio — Inkwell{% endblock %}
+
+{% block content %}
+  <section class="studio-list-header">
+    <div>
+      <div class="hero__eyebrow">Author Studio</div>
+      <h1 class="auth-title">Your essays &amp; drafts</h1>
+    </div>
+    <a href="{{ url_for('posts.studio_new') }}" class="btn btn-primary">+ New Essay</a>
+  </section>
+
+  {% if posts %}
+    <div class="studio-table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Title</th>
+            <th>Status</th>
+            <th>Read Time</th>
+            <th>Updated</th>
+            <th class="text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for post in posts %}
+            <tr data-post-row="{{ post.id }}">
+              <td>
+                <a href="{{ url_for('posts.studio_edit', post_id=post.id) }}" class="table-title-link">
+                  {{ post.title }}
+                </a>
+                <div class="table-sub mono">/{{ post.slug }}</div>
+              </td>
+              <td>
+                <span class="status-pill status-pill--{{ post.status }}">{{ post.status }}</span>
+              </td>
+              <td class="mono">{{ post.reading_time_minutes }}m</td>
+              <td>{{ post.updated_at.strftime('%b %d, %Y') }}</td>
+              <td class="text-right table-actions">
+                <a href="{{ url_for('posts.studio_edit', post_id=post.id) }}" class="btn btn-secondary btn-sm">Edit</a>
+                {% if post.status == 'published' %}
+                  <a href="{{ url_for('posts.post_detail', slug=post.slug) }}" class="btn btn-secondary btn-sm">View</a>
+                {% endif %}
+                <button
+                  type="button"
+                  class="btn btn-danger btn-sm js-delete-post"
+                  data-post-id="{{ post.id }}"
+                  data-post-title="{{ post.title }}"
+                >Delete</button>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <section class="empty-state">
+      <div class="empty-state__eyebrow">Blank Page</div>
+      <h2 class="empty-state__title">No essays in your studio yet</h2>
+      <p class="empty-state__body">Open the split-pane Markdown editor to draft and publish your first essay.</p>
+      <a href="{{ url_for('posts.studio_new') }}" class="btn btn-primary">Write your first essay</a>
+    </section>
+  {% endif %}
+
+  <div class="modal-backdrop" id="delete-modal-backdrop" aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
+      <h2 class="modal-title" id="delete-modal-title">Delete essay?</h2>
+      <p class="modal-body" id="delete-modal-message">This permanently removes the essay and invalidates cached feeds.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="delete-modal-cancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="delete-modal-confirm">Delete permanently</button>
+      </div>
+    </div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/studio.js') }}" defer></script>
+{% endblock %}

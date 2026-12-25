@@ -20,7 +20,7 @@
         <span class="post-meta__author">{{ post.author.display_name }}</span>
         {% if post.published_at %}
           <span class="post-meta__dot">·</span>
-          <time datetime="{{ post.published_at.isoformat() }}">{{ post.published_at.strftime('%B %d, %Y') }}</time>
+          <time datetime="{{ post.published_at }}">{{ post.published_long_label or post.published_label }}</time>
         {% endif %}
         <span class="post-meta__dot">·</span>
         <span>{{ post.reading_time_minutes }} min read</span>

@@ -44,6 +44,9 @@ def create_app(config_name: str | None = None) -> Flask:
     from app.routes.auth import auth_bp
     from app.routes.health import health_bp
     from app.routes.posts import posts_bp
+    from app.services.telemetry import init_telemetry
+
+    init_telemetry(app)
 
     app.register_blueprint(health_bp)
     app.register_blueprint(auth_bp)

@@ -481,6 +481,37 @@
     });
   }
 
+  function initAdminDeleteModal() {
+    const backdrop = document.getElementById("admin-delete-modal-backdrop");
+    const cancelBtn = document.getElementById("admin-delete-cancel");
+    const confirmBtn = document.getElementById("admin-delete-confirm");
+    if (!backdrop || !cancelBtn || !confirmBtn) return;
+
+    let pendingForm = null;
+    document.querySelectorAll(".js-admin-delete-form").forEach((form) => {
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        pendingForm = form;
+        backdrop.classList.add("is-open");
+        backdrop.setAttribute("aria-hidden", "false");
+      });
+    });
+
+    function close() {
+      pendingForm = null;
+      backdrop.classList.remove("is-open");
+      backdrop.setAttribute("aria-hidden", "true");
+    }
+
+    cancelBtn.addEventListener("click", close);
+    backdrop.addEventListener("click", (event) => {
+      if (event.target === backdrop) close();
+    });
+    confirmBtn.addEventListener("click", () => {
+      if (pendingForm) pendingForm.submit();
+    });
+  }
+
   window.Inkwell = {
     toast,
     apiFetch,
@@ -494,5 +525,6 @@
     initPasswordControls();
     initLoadMore();
     initCommandPalette(drawerApi);
+    initAdminDeleteModal();
   });
 })();

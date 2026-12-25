@@ -46,7 +46,7 @@
           <span class="post-meta__author">{{ featured_post.author.display_name }}</span>
           {% if featured_post.published_at %}
             <span class="post-meta__dot">·</span>
-            <time datetime="{{ featured_post.published_at.isoformat() }}">{{ featured_post.published_at.strftime('%b %d, %Y') }}</time>
+            <time datetime="{{ featured_post.published_at }}">{{ featured_post.published_label }}</time>
           {% endif %}
           <span class="post-meta__dot">·</span>
           <span>{{ featured_post.reading_time_minutes }} min read</span>
@@ -86,7 +86,7 @@
             <span class="post-meta__author">{{ post.author.display_name }}</span>
             {% if post.published_at %}
               <span class="post-meta__dot">·</span>
-              <time datetime="{{ post.published_at.isoformat() }}">{{ post.published_at.strftime('%b %d, %Y') }}</time>
+              <time datetime="{{ post.published_at }}">{{ post.published_label }}</time>
             {% endif %}
             <span class="post-meta__dot">·</span>
             <span>{{ post.reading_time_minutes }} min read</span>

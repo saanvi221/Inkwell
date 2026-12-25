@@ -130,6 +130,39 @@
     </div>
   </footer>
 
+  <aside
+    class="telemetry-pill"
+    id="telemetry-pill"
+    data-cache-backend="{{ cache_backend_name }}"
+    aria-label="System telemetry"
+  >
+    <button
+      type="button"
+      class="telemetry-toggle"
+      id="telemetry-toggle"
+      aria-expanded="false"
+      aria-controls="telemetry-panel"
+    >
+      <span class="telemetry-dot" aria-hidden="true"></span>
+      <span class="mono">Telemetry</span>
+      <span class="mono telemetry-summary" id="telemetry-summary">Backend: {{ cache_backend_name }}</span>
+    </button>
+    <div class="telemetry-panel" id="telemetry-panel" hidden>
+      <div class="telemetry-panel__head">
+        <span class="mono">Cache: <strong>{{ cache_backend_name }}</strong></span>
+        {% if has_endpoint('benchmarks.index') %}
+          <a href="{{ url_for('benchmarks.index') }}" class="auth-link mono">Benchmarks →</a>
+        {% else %}
+          <a href="/benchmarks" class="auth-link mono">Benchmarks →</a>
+        {% endif %}
+      </div>
+      <div class="telemetry-list" id="telemetry-list">
+        <div class="telemetry-empty mono">Interact with feed or search to inspect live X-Cache &amp; timing headers.</div>
+      </div>
+    </div>
+  </aside>
+
+  <script src="{{ url_for('static', filename='js/telemetry.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
   {% block scripts %}{% endblock %}
 </body>

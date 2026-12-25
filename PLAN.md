@@ -103,12 +103,12 @@ inkwell/
 
 ### Phase 3: Author Studio, nh3 XSS Guard, Admin Console & Redis Telemetry
 
-- [ ] `app/services/sanitizer.py`: Markdown → `nh3.clean()` allowlist, reading-time calculation, unique slugs
-- [ ] Split-pane Markdown editor (`/studio/new`, `/studio/<id>/edit`) with live `POST /api/preview`, tag pills, custom delete confirm modal, toast notifications
-- [ ] Admin Console (`/admin`): Posts Moderation, Users & Roles (self-demotion guard), Audit Log
-- [ ] `CacheService` (Upstash Redis `rediss://` + `SimpleCache` fallback) with versioned feed keys (`feed:v{ver}`) and immediate invalidation on write
-- [ ] Middleware emitting `X-Response-Time-Ms`, `X-Cache`, `X-Query-Mode` + collapsible bottom-right Live Telemetry Pill
-- [ ] Verify: `<script>`/`onerror=` stripped in preview and saved posts; `X-Cache` flips `MISS` → `HIT` and invalidates immediately on edit.
+- [x] `app/services/sanitizer.py`: Markdown → `nh3.clean()` allowlist, reading-time calculation, unique slugs
+- [x] Split-pane Markdown editor (`/studio/new`, `/studio/<id>/edit`) with live `POST /api/preview`, tag pills, custom delete confirm modal, toast notifications
+- [x] Admin Console (`/admin`): Posts Moderation, Users & Roles (self-demotion guard), Audit Log
+- [x] `CacheService` (Upstash Redis `rediss://` + `SimpleCache` fallback) with versioned feed keys (`feed:v{ver}`) and immediate invalidation on write
+- [x] Middleware emitting `X-Response-Time-Ms`, `X-Cache`, `X-Query-Mode` + collapsible bottom-right Live Telemetry Pill
+- [x] Verify: `<script>`/`onerror=` stripped in preview and saved posts; `X-Cache` flips `MISS` → `HIT` and invalidates immediately on edit.
 
 ### Phase 4: 5,000+ Post Seeding, Honest Benchmarks & `/benchmarks` Page
 

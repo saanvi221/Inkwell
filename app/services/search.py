@@ -82,6 +82,16 @@ def serialize_post_summary(post: Post, snippet: str | None = None) -> dict:
     }
 
 
+def serialize_post_detail(post: Post) -> dict:
+    """Serialize a full Post row for cached post detail rendering."""
+    data = serialize_post_summary(post)
+    data["body_html"] = post.body_html
+    data["published_long_label"] = (
+        post.published_at.strftime("%B %d, %Y") if post.published_at else ""
+    )
+    return data
+
+
 def query_published_posts(
     *,
     limit: int = DEFAULT_LIMIT,
