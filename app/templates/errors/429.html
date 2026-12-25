@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block title %}429 Too Many Requests — Inkwell{% endblock %}
+
+{% block content %}
+  <section class="error-card">
+    <span class="error-code">HTTP 429</span>
+    <h1 class="error-title">Rate limit reached</h1>
+    <p class="error-message">
+      Too many requests were sent from your connection in a short window. Please pause briefly and try again.
+    </p>
+    <a href="{{ url_for('posts.index') }}" class="btn btn-primary">Back to Inkwell</a>
+  </section>
+{% endblock %}

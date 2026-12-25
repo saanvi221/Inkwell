@@ -1,0 +1,183 @@
+from datetime import datetime, timezone
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, desc, text
+from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from app.extensions import db
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class User(db.Model):
+    """Registered platform user with 3-tier RBAC role."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    bio: Mapped[str | None] = mapped_column(Text, nullable=True)
+    role: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="reader", server_default="reader", index=True
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=db.func.now()
+    )
+
+    posts: Mapped[list["Post"]] = relationship(
+        back_populates="author", cascade="all, delete-orphan", lazy="selectin"
+    )
+    audit_logs: Mapped[list["AuditLog"]] = relationship(back_populates="actor", lazy="select")
+
+    def set_password(self, raw_password: str) -> None:
+        self.password_hash = generate_password_hash(raw_password, method="scrypt")
+
+    def check_password(self, raw_password: str) -> bool:
+        return check_password_hash(self.password_hash, raw_password)
+
+    def __repr__(self) -> str:
+        return f"<User {self.username} ({self.role})>"
+
+
+class PostTag(db.Model):
+    """Association table linking posts and tags."""
+
+    __tablename__ = "post_tags"
+
+    post_id: Mapped[int] = mapped_column(
+        ForeignKey("posts.id", ondelete="CASCADE"), primary_key=True
+    )
+    tag_id: Mapped[int] = mapped_column(
+        ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class Tag(db.Model):
+    """Topic tag attached to published or draft posts."""
+
+    __tablename__ = "tags"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
+    slug: Mapped[str] = mapped_column(String(60), unique=True, nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=db.func.now()
+    )
+
+    posts: Mapped[list["Post"]] = relationship(
+        secondary="post_tags", back_populates="tags", lazy="select"
+    )
+
+    def __repr__(self) -> str:
+        return f"<Tag {self.slug}>"
+
+
+class Post(db.Model):
+    """Editorial article with sanitized HTML and keyset pagination index."""
+
+    __tablename__ = "posts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    author_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    slug: Mapped[str] = mapped_column(String(240), unique=True, nullable=False, index=True)
+    subtitle: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    excerpt: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    cover_image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    body_markdown: Mapped[str] = mapped_column(Text, nullable=False)
+    body_html: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="draft", server_default="draft"
+    )
+    is_featured: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    reading_time_minutes: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=db.func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+        server_default=db.func.now(),
+    )
+
+    author: Mapped["User"] = relationship(back_populates="posts", lazy="joined")
+    tags: Mapped[list["Tag"]] = relationship(
+        secondary="post_tags", back_populates="posts", lazy="selectin"
+    )
+
+    __table_args__ = (
+        Index("ix_posts_feed_cursor", status, desc(published_at), desc(id)),
+    )
+
+    def __repr__(self) -> str:
+        return f"<Post {self.slug} ({self.status})>"
+
+
+class AuditLog(db.Model):
+    """Immutable audit trail for auth, moderation, and role changes."""
+
+    __tablename__ = "audit_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    actor_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    action: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    target_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    target_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    details: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        server_default=db.func.now(),
+        index=True,
+    )
+
+    actor: Mapped["User | None"] = relationship(back_populates="audit_logs", lazy="joined")
+
+    def __repr__(self) -> str:
+        return f"<AuditLog {self.action} {self.target_type}:{self.target_id}>"
+
+
+PG_FTS_INDEX_SQL = """
+CREATE INDEX IF NOT EXISTS ix_posts_fts_gin
+ON posts
+USING gin (
+    to_tsvector(
+        'english',
+        coalesce(title, '') || ' ' || coalesce(subtitle, '') || ' ' || coalesce(body_markdown, '')
+    )
+);
+"""
+
+
+def ensure_postgres_fts_index(bind: Engine | Connection) -> bool:
+    """Create the PostgreSQL GIN full-text index when running on PostgreSQL."""
+    if bind.dialect.name != "postgresql":
+        return False
+    if isinstance(bind, Engine):
+        with bind.begin() as conn:
+            conn.execute(text(PG_FTS_INDEX_SQL))
+    else:
+        bind.execute(text(PG_FTS_INDEX_SQL))
+    return True

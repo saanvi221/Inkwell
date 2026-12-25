@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block title %}404 Not Found — Inkwell{% endblock %}
+
+{% block content %}
+  <section class="error-card">
+    <span class="error-code">HTTP 404</span>
+    <h1 class="error-title">Page not found</h1>
+    <p class="error-message">
+      The essay or page you are looking for does not exist or is no longer published.
+    </p>
+    <a href="{{ url_for('posts.index') }}" class="btn btn-primary">Back to Inkwell</a>
+  </section>
+{% endblock %}
