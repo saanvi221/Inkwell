@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+
+{% block title %}Reading List — Inkwell{% endblock %}
+
+{% block content %}
+  <section class="studio-list-header">
+    <div>
+      <div class="hero__eyebrow">Saved Essays</div>
+      <h1 class="auth-title">Your Reading List</h1>
+    </div>
+    <a href="{{ url_for('posts.index') }}" class="btn btn-secondary">Browse Feed</a>
+  </section>
+
+  {% if posts %}
+    <section class="posts-grid" aria-label="Bookmarked essays">
+      {% for post in posts %}
+        <article class="post-card" data-bookmark-card="{{ post.id }}">
+          <a href="{{ url_for('posts.post_detail', slug=post.slug) }}" class="post-card__media">
+            {% if post.cover_image_url %}
+              <img src="{{ post.cover_image_url }}" alt="{{ post.cover_alt or post.title }}" class="cover-img" loading="lazy" decoding="async">
+            {% else %}
+              <div class="cover-fallback">
+                <span class="cover-fallback__mono">{{ post.tags[0].name if post.tags else 'Saved' }}</span>
+                <span class="cover-fallback__glyph">{{ post.title[:1] | upper }}</span>
+              </div>
+            {% endif %}
+          </a>
+          <h2 class="post-card__title">
+            <a href="{{ url_for('posts.post_detail', slug=post.slug) }}">{{ post.title }}</a>
+          </h2>
+          {% if post.excerpt or post.subtitle %}
+            <p class="post-card__excerpt">{{ post.excerpt or post.subtitle }}</p>
+          {% endif %}
+          <div class="post-card__footer">
+            <div class="post-meta">
+              <span class="post-meta__author">{{ post.author.display_name }}</span>
+              <span class="post-meta__dot">·</span>
+              <span>{{ post.reading_time_minutes }} min read</span>
+            </div>
+            <button
+              type="button"
+              class="bookmark-btn is-saved js-bookmark-btn"
+              data-post-id="{{ post.id }}"
+              data-remove-card="true"
+              aria-label="Remove from Reading List"
+              aria-pressed="true"
+            >★</button>
+          </div>
+        </article>
+      {% endfor %}
+    </section>
+  {% else %}
+    <section class="empty-state">
+      <div class="empty-state__eyebrow">Empty Shelf</div>
+      <h2 class="empty-state__title">No saved essays yet</h2>
+      <p class="empty-state__body">Bookmark any essay from the feed or reading room to revisit it here anytime.</p>
+      <a href="{{ url_for('posts.index') }}" class="btn btn-primary">Explore essays</a>
+    </section>
+  {% endif %}
+{% endblock %}

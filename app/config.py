@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -31,6 +32,18 @@ def normalize_database_url(raw_url: str | None) -> str:
     return url
 
 
+def build_engine_options(db_uri: str) -> dict:
+    """Use connection pooling options on PostgreSQL only."""
+    if db_uri.startswith("postgresql"):
+        return {
+            "pool_pre_ping": True,
+            "pool_size": 5,
+            "max_overflow": 5,
+            "pool_recycle": 300,
+        }
+    return {"pool_pre_ping": True}
+
+
 class BaseConfig:
     SECRET_KEY = os.environ.get("SECRET_KEY") or "dev-insecure-fallback-change-me"
     SQLALCHEMY_TRACK_MODIFICATIONS = False
@@ -38,11 +51,44 @@ class BaseConfig:
 
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
+    PERMANENT_SESSION_LIFETIME = timedelta(hours=12)
     WTF_CSRF_TIME_LIMIT = 3600
+    MAX_CONTENT_LENGTH = 8 * 1024 * 1024
 
     CACHE_DEFAULT_TIMEOUT = 300
     RATELIMIT_HEADERS_ENABLED = True
     RATELIMIT_SWALLOW_ERRORS = True
+
+    UPLOAD_DIR = BASE_DIR / "instance" / "uploads"
+    MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024
+    TRUST_PROXY = _parse_bool_env("TRUST_PROXY", default=False)
+
+    # Auth / OTP policy
+    ALLOW_ONLY_GMAIL = _parse_bool_env("ALLOW_ONLY_GMAIL", default=False)
+    CHECK_EMAIL_DELIVERABILITY = _parse_bool_env("CHECK_EMAIL_DELIVERABILITY", default=False)
+
+    # Optional external email adapters
+    RESEND_API_KEY = (os.environ.get("RESEND_API_KEY") or "").strip()
+    MAIL_FROM = (os.environ.get("MAIL_FROM") or "").strip()
+    SMTP_HOST = (os.environ.get("SMTP_HOST") or "").strip()
+    SMTP_PORT = int((os.environ.get("SMTP_PORT") or "465").strip() or "465")
+    SMTP_USER = (os.environ.get("SMTP_USER") or "").strip()
+    SMTP_PASSWORD = (os.environ.get("SMTP_PASSWORD") or "").strip()
+
+    # Optional SMS OTP adapters
+    SMS_PROVIDER = (os.environ.get("SMS_PROVIDER") or "").strip().lower()
+    SMS_API_KEY = (os.environ.get("SMS_API_KEY") or "").strip()
+    SMS_SENDER_ID = (os.environ.get("SMS_SENDER_ID") or "").strip()
+
+    # Optional Cloudinary storage adapter
+    CLOUDINARY_URL = (os.environ.get("CLOUDINARY_URL") or "").strip()
+    CLOUDINARY_CLOUD_NAME = (os.environ.get("CLOUDINARY_CLOUD_NAME") or "").strip()
+    CLOUDINARY_API_KEY = (os.environ.get("CLOUDINARY_API_KEY") or "").strip()
+    CLOUDINARY_API_SECRET = (os.environ.get("CLOUDINARY_API_SECRET") or "").strip()
+
+    # Flask-Compress
+    COMPRESS_ALGORITHM = ["br", "gzip", "deflate"]
+    COMPRESS_MIN_SIZE = 500
 
     @staticmethod
     def _build_cache_and_limiter() -> dict:
@@ -62,9 +108,11 @@ class BaseConfig:
 class DevelopmentConfig(BaseConfig):
     DEBUG = True
     SQLALCHEMY_DATABASE_URI = normalize_database_url(os.environ.get("DATABASE_URL"))
+    SQLALCHEMY_ENGINE_OPTIONS = build_engine_options(SQLALCHEMY_DATABASE_URI)
     SESSION_COOKIE_SECURE = _parse_bool_env(
         "SESSION_COOKIE_SECURE", "COOKIE_SECURE", default=False
     )
+    SEND_FILE_MAX_AGE_DEFAULT = 0
     _cache_cfg = BaseConfig._build_cache_and_limiter()
     CACHE_TYPE = _cache_cfg["CACHE_TYPE"]
     CACHE_REDIS_URL = _cache_cfg.get("CACHE_REDIS_URL")
@@ -73,21 +121,27 @@ class DevelopmentConfig(BaseConfig):
 
 class TestingConfig(BaseConfig):
     TESTING = True
+    DEBUG = False
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
+    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
     SESSION_COOKIE_SECURE = _parse_bool_env(
         "SESSION_COOKIE_SECURE", "COOKIE_SECURE", default=False
     )
     WTF_CSRF_ENABLED = True
     CACHE_TYPE = "SimpleCache"
     RATELIMIT_STORAGE_URI = "memory://"
+    SEND_FILE_MAX_AGE_DEFAULT = 0
 
 
 class ProductionConfig(BaseConfig):
     DEBUG = False
+    TRUST_PROXY = _parse_bool_env("TRUST_PROXY", default=True)
     SQLALCHEMY_DATABASE_URI = normalize_database_url(os.environ.get("DATABASE_URL"))
+    SQLALCHEMY_ENGINE_OPTIONS = build_engine_options(SQLALCHEMY_DATABASE_URI)
     SESSION_COOKIE_SECURE = _parse_bool_env(
         "SESSION_COOKIE_SECURE", "COOKIE_SECURE", default=True
     )
+    SEND_FILE_MAX_AGE_DEFAULT = 86400 * 7
     _cache_cfg = BaseConfig._build_cache_and_limiter()
     CACHE_TYPE = _cache_cfg["CACHE_TYPE"]
     CACHE_REDIS_URL = _cache_cfg.get("CACHE_REDIS_URL")

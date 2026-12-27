@@ -1,6 +1,5 @@
 import math
 import re
-from urllib.parse import urlparse
 
 import markdown
 import nh3
@@ -8,6 +7,7 @@ from sqlalchemy import select
 
 from app.extensions import db
 from app.models import Post
+from app.services.urls import validate_cover_url_or_path
 
 ALLOWED_TAGS = {
     "h1",
@@ -43,7 +43,7 @@ ALLOWED_TAGS = {
 
 ALLOWED_ATTRIBUTES = {
     "a": {"href", "title"},
-    "img": {"src", "alt", "title", "width", "height"},
+    "img": {"src", "alt", "title", "width", "height", "loading", "decoding"},
     "code": {"class"},
     "th": {"align"},
     "td": {"align"},
@@ -67,13 +67,15 @@ def render_sanitized_markdown(markdown_text: str) -> str:
         extensions=["fenced_code", "tables", "toc"],
         output_format="html",
     )
-    return nh3.clean(
+    cleaned = nh3.clean(
         rendered,
         tags=ALLOWED_TAGS,
         attributes=ALLOWED_ATTRIBUTES,
         url_schemes=URL_SCHEMES,
-        link_rel="noopener noreferrer",
+        link_rel="noopener noreferrer nofollow ugc",
     )
+    # Add lazy loading & async decoding to sanitized inline images
+    return cleaned.replace("<img ", '<img loading="lazy" decoding="async" ')
 
 
 def calculate_reading_time_min(markdown_text: str) -> int:
@@ -85,16 +87,8 @@ def calculate_reading_time_min(markdown_text: str) -> int:
 
 
 def validate_cover_url(url: str | None) -> str | None:
-    """Validate that a cover image URL uses http:// or https://, or return None."""
-    cleaned = (url or "").strip()
-    if not cleaned:
-        return None
-    parsed = urlparse(cleaned)
-    if parsed.scheme.lower() not in URL_SCHEMES or not parsed.netloc:
-        raise ValueError("Cover URL must start with http:// or https://")
-    if len(cleaned) > 500:
-        raise ValueError("Cover URL must be 500 characters or fewer")
-    return cleaned
+    """Validate that a cover image URL uses http://, https://, or /media/<file>."""
+    return validate_cover_url_or_path(url)
 
 
 def slugify(text: str) -> str:

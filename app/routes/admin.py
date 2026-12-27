@@ -2,13 +2,14 @@ from flask import Blueprint, flash, redirect, render_template, request, url_for
 from sqlalchemy import desc, select
 
 from app.extensions import db
-from app.models import AuditLog, Post, User, utcnow
+from app.models import AuditLog, MediaAsset, Post, User, utcnow
 from app.services.auth_utils import get_current_user, record_audit_log, roles_required
 from app.services.cache import cache_service
+from app.services.media import delete_stored_image
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
 
-VALID_ROLES = {"reader", "author", "admin"}
+VALID_ROLES = {"user", "admin"}
 VALID_MOD_STATUSES = {"draft", "published", "archived"}
 
 
@@ -16,13 +17,14 @@ VALID_MOD_STATUSES = {"draft", "published", "archived"}
 @admin_bp.get("/")
 @roles_required("admin")
 def dashboard():
-    """Render tabbed Admin Console for posts moderation, users/roles, and audit logs."""
+    """Render tabbed Admin Console for posts, users, uploaded media, and audit logs."""
     tab = (request.args.get("tab") or "posts").strip().lower()
-    if tab not in {"posts", "users", "audit"}:
+    if tab not in {"posts", "users", "media", "audit"}:
         tab = "posts"
 
     posts = []
     users = []
+    media_assets = []
     audit_logs = []
 
     if tab == "posts":
@@ -35,7 +37,15 @@ def dashboard():
         )
     elif tab == "users":
         users = list(
-            db.session.scalars(select(User).order_by(desc(User.created_at), desc(User.id)).limit(100)).all()
+            db.session.scalars(
+                select(User).order_by(desc(User.created_at), desc(User.id)).limit(100)
+            ).all()
+        )
+    elif tab == "media":
+        media_assets = list(
+            db.session.scalars(
+                select(MediaAsset).order_by(desc(MediaAsset.created_at), desc(MediaAsset.id)).limit(100)
+            ).all()
         )
     else:
         audit_logs = list(
@@ -49,6 +59,7 @@ def dashboard():
         active_tab=tab,
         posts=posts,
         users=users,
+        media_assets=media_assets,
         audit_logs=audit_logs,
     )
 
@@ -56,7 +67,7 @@ def dashboard():
 @admin_bp.post("/posts/<int:post_id>/status")
 @roles_required("admin")
 def moderate_post(post_id: int):
-    """Update a post's moderation status or featured flag and invalidate cache."""
+    """Update any post's moderation status or featured flag and invalidate cache."""
     post = db.session.get(Post, post_id)
     if post is None:
         flash("Post not found.", "error")
@@ -110,7 +121,7 @@ def moderate_post(post_id: int):
 @admin_bp.post("/users/<int:user_id>/role")
 @roles_required("admin")
 def update_user_role(user_id: int):
-    """Update a user's RBAC role or active flag with a strict self-demotion guard."""
+    """Update a user's RBAC role (user <-> admin) with self-demotion guard."""
     actor = get_current_user()
     assert actor is not None
 
@@ -148,3 +159,27 @@ def update_user_role(user_id: int):
     db.session.commit()
     flash(f"Updated @{target.username}.", "success")
     return redirect(url_for("admin.dashboard", tab="users"))
+
+
+@admin_bp.post("/media/<int:asset_id>/delete")
+@roles_required("admin")
+def delete_media_asset(asset_id: int):
+    """Allow admins to remove any unsafe uploaded media asset."""
+    asset = db.session.get(MediaAsset, asset_id)
+    if asset is None:
+        flash("Media asset not found.", "error")
+        return redirect(url_for("admin.dashboard", tab="media"))
+
+    backend = asset.storage_backend
+    key = asset.filename_or_key
+    db.session.delete(asset)
+    record_audit_log(
+        action="admin.delete_media",
+        target_type="media",
+        target_id=asset_id,
+        details=f"Admin deleted media {key} ({backend})",
+    )
+    db.session.commit()
+    delete_stored_image(backend, key)
+    flash("Media asset deleted.", "info")
+    return redirect(url_for("admin.dashboard", tab="media"))

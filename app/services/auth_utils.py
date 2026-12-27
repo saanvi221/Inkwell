@@ -3,7 +3,7 @@ from functools import wraps
 from flask import abort, g, jsonify, redirect, request, url_for
 
 from app.extensions import db
-from app.models import AuditLog, Post, User
+from app.models import AuditLog, MediaAsset, Post, User
 
 
 def get_current_user() -> User | None:
@@ -17,6 +17,18 @@ def is_post_owner_or_admin(user: User | None, post: Post) -> bool:
     return post.author_id == user.id or user.role == "admin"
 
 
+def is_media_owner_or_admin(user: User | None, asset: MediaAsset) -> bool:
+    """Enforce strict media ownership or admin privilege."""
+    if user is None or not user.is_active:
+        return False
+    return asset.owner_id == user.id or user.role == "admin"
+
+
+def get_client_ip() -> str:
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    return forwarded.split(",")[0].strip() if forwarded else (request.remote_addr or "unknown")
+
+
 def record_audit_log(
     action: str,
     target_type: str,
@@ -28,15 +40,13 @@ def record_audit_log(
     if actor_id is None:
         user = get_current_user()
         actor_id = user.id if user is not None else None
-    forwarded = request.headers.get("X-Forwarded-For", "")
-    ip_address = forwarded.split(",")[0].strip() if forwarded else request.remote_addr
     entry = AuditLog(
         actor_id=actor_id,
         action=action,
         target_type=target_type,
         target_id=target_id,
         details=details,
-        ip_address=ip_address,
+        ip_address=get_client_ip(),
     )
     db.session.add(entry)
 

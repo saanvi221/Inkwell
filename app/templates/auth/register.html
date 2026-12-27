@@ -7,7 +7,7 @@
     <div class="auth-card">
       <div class="hero__eyebrow">Join Inkwell</div>
       <h1 class="auth-title">Create your account</h1>
-      <p class="auth-subtitle">Start as a reader, and switch on Author Mode anytime from your profile.</p>
+      <p class="auth-subtitle">Write immediately, attach photos and live references, and save your reading list.</p>
 
       <form method="post" action="{{ url_for('auth.register') }}" class="auth-form" novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -20,7 +20,7 @@
             name="username"
             class="form-input {% if errors.get('username') %}is-invalid{% endif %}"
             value="{{ form_data.username }}"
-            placeholder="e.g. ada_lovelace"
+            placeholder="ada_lovelace"
             autocomplete="username"
             required
           >
@@ -49,7 +49,7 @@
         </div>
 
         <div class="form-field">
-          <label for="email" class="form-label">Email address</label>
+          <label for="email" class="form-label">{{ 'Gmail address' if allow_only_gmail else 'Email address' }}</label>
           <input
             type="email"
             id="email"
@@ -74,31 +74,26 @@
               name="password"
               class="form-input {% if errors.get('password') %}is-invalid{% endif %}"
               autocomplete="new-password"
-              minlength="8"
+              minlength="10"
               required
             >
-            <button
-              type="button"
-              class="password-toggle"
-              data-toggle-password="register-password"
-              aria-label="Show password"
-              aria-pressed="false"
-            >Show</button>
+            <button type="button" class="password-toggle" data-toggle-password="register-password" aria-label="Show password" aria-pressed="false">Show</button>
           </div>
           <div class="strength-meter" aria-hidden="true">
             <div class="strength-meter__bar" id="password-strength-bar"></div>
           </div>
-          <p class="field-hint" id="password-strength-label">Minimum 8 characters.</p>
+          <p class="field-hint" id="password-strength-label">Minimum 10 characters.</p>
           {% if errors.get('password') %}
             <p class="field-error">{{ errors['password'] }}</p>
           {% endif %}
         </div>
 
-        <button type="submit" class="btn btn-primary btn-full">Create reader account</button>
+        <button type="submit" class="btn btn-primary btn-full">Create account</button>
       </form>
 
       <p class="auth-footer">
-        Already have an account? <a href="{{ url_for('auth.login') }}" class="auth-link">Sign in</a>
+        Prefer passwordless sign-in? <a href="{{ url_for('auth.login', tab='email') }}" class="auth-link">Use Email OTP</a>
+        or <a href="{{ url_for('auth.login', tab='phone') }}" class="auth-link">Phone OTP</a>.
       </p>
     </div>
   </section>

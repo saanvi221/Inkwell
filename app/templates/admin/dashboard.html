@@ -5,14 +5,15 @@
 {% block content %}
   <section class="studio-list-header">
     <div>
-      <div class="hero__eyebrow">Operations &amp; Moderation</div>
+      <div class="hero__eyebrow">Moderation &amp; Security</div>
       <h1 class="auth-title">Admin Console</h1>
     </div>
   </section>
 
   <nav class="admin-tabs" aria-label="Admin sections">
-    <a href="{{ url_for('admin.dashboard', tab='posts') }}" class="tag-chip {% if active_tab == 'posts' %}is-active{% endif %}">Posts Moderation</a>
+    <a href="{{ url_for('admin.dashboard', tab='posts') }}" class="tag-chip {% if active_tab == 'posts' %}is-active{% endif %}">All Posts</a>
     <a href="{{ url_for('admin.dashboard', tab='users') }}" class="tag-chip {% if active_tab == 'users' %}is-active{% endif %}">Users &amp; Roles</a>
+    <a href="{{ url_for('admin.dashboard', tab='media') }}" class="tag-chip {% if active_tab == 'media' %}is-active{% endif %}">Uploaded Media</a>
     <a href="{{ url_for('admin.dashboard', tab='audit') }}" class="tag-chip {% if active_tab == 'audit' %}is-active{% endif %}">Audit Log</a>
   </nav>
 
@@ -39,11 +40,12 @@
               <td><span class="status-pill status-pill--{{ post.status }}">{{ post.status }}</span></td>
               <td class="mono">{{ 'Yes' if post.is_featured else 'No' }}</td>
               <td class="text-right table-actions">
+                <a href="{{ url_for('posts.studio_edit', post_id=post.id) }}" class="btn btn-secondary btn-sm">Edit</a>
                 <form method="post" action="{{ url_for('admin.moderate_post', post_id=post.id) }}" class="inline-form">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <input type="hidden" name="action" value="{{ 'archived' if post.status == 'published' else 'published' }}">
+                  <input type="hidden" name="action" value="{{ 'draft' if post.status == 'published' else 'published' }}">
                   <button type="submit" class="btn btn-secondary btn-sm">
-                    {{ 'Archive' if post.status == 'published' else 'Publish' }}
+                    {{ 'Unpublish' if post.status == 'published' else 'Publish' }}
                   </button>
                 </form>
                 <form method="post" action="{{ url_for('admin.moderate_post', post_id=post.id) }}" class="inline-form">
@@ -61,23 +63,10 @@
               </td>
             </tr>
           {% else %}
-            <tr>
-              <td colspan="5" class="text-center muted">No posts found.</td>
-            </tr>
+            <tr><td colspan="5" class="text-center muted">No posts found.</td></tr>
           {% endfor %}
         </tbody>
       </table>
-    </div>
-
-    <div class="modal-backdrop" id="admin-delete-modal-backdrop" aria-hidden="true">
-      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="admin-delete-modal-title">
-        <h2 class="modal-title" id="admin-delete-modal-title">Delete post?</h2>
-        <p class="modal-body" id="admin-delete-modal-message">This permanently deletes the post and invalidates cached feeds.</p>
-        <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" id="admin-delete-cancel">Cancel</button>
-          <button type="button" class="btn btn-danger" id="admin-delete-confirm">Delete permanently</button>
-        </div>
-      </div>
     </div>
   {% elif active_tab == 'users' %}
     <div class="studio-table-wrap">
@@ -85,7 +74,7 @@
         <thead>
           <tr>
             <th>User</th>
-            <th>Email</th>
+            <th>Email / Phone</th>
             <th>Role</th>
             <th>Active</th>
             <th class="text-right">Update</th>
@@ -98,15 +87,17 @@
                 <div class="table-title-link">{{ u.display_name }}</div>
                 <div class="table-sub mono">@{{ u.username }}</div>
               </td>
-              <td>{{ u.email }}</td>
+              <td>
+                <div>{{ u.email }}</div>
+                {% if u.phone_e164 %}<div class="table-sub mono">{{ u.phone_e164 }}</div>{% endif %}
+              </td>
               <td><span class="role-badge role-badge--{{ u.role }}">{{ u.role }}</span></td>
               <td class="mono">{{ 'active' if u.is_active else 'disabled' }}</td>
               <td class="text-right">
                 <form method="post" action="{{ url_for('admin.update_user_role', user_id=u.id) }}" class="inline-form admin-role-form">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <select name="role" class="form-input form-input-sm" aria-label="Role for {{ u.username }}">
-                    <option value="reader" {% if u.role == 'reader' %}selected{% endif %}>reader</option>
-                    <option value="author" {% if u.role == 'author' %}selected{% endif %}>author</option>
+                    <option value="user" {% if u.role == 'user' %}selected{% endif %}>user</option>
                     <option value="admin" {% if u.role == 'admin' %}selected{% endif %}>admin</option>
                   </select>
                   <select name="is_active" class="form-input form-input-sm" aria-label="Status for {{ u.username }}">
@@ -121,6 +112,30 @@
         </tbody>
       </table>
     </div>
+  {% elif active_tab == 'media' %}
+    {% if media_assets %}
+      <div class="media-grid">
+        {% for asset in media_assets %}
+          <article class="media-card">
+            <img src="{{ asset.public_url }}" alt="Upload by @{{ asset.owner.username }}" class="media-card__img" loading="lazy" decoding="async">
+            <div class="media-card__body">
+              <div class="mono">@{{ asset.owner.username }} · {{ asset.storage_backend }}</div>
+              <div class="muted mono">{{ asset.width }}×{{ asset.height }} · {{ (asset.size_bytes / 1024) | round(1) }} KB</div>
+              <form method="post" action="{{ url_for('admin.delete_media_asset', asset_id=asset.id) }}" class="js-admin-delete-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-danger btn-sm btn-full">Delete image</button>
+              </form>
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <section class="empty-state">
+        <div class="empty-state__eyebrow">Media Gallery</div>
+        <h2 class="empty-state__title">No uploaded photos yet</h2>
+        <p class="empty-state__body">Uploaded images from Studio will appear here for moderation.</p>
+      </section>
+    {% endif %}
   {% else %}
     <div class="studio-table-wrap">
       <table class="data-table">
@@ -143,12 +158,21 @@
               <td>{{ log.details or '' }}</td>
             </tr>
           {% else %}
-            <tr>
-              <td colspan="5" class="text-center muted">No audit events recorded yet.</td>
-            </tr>
+            <tr><td colspan="5" class="text-center muted">No audit events recorded yet.</td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
   {% endif %}
+
+  <div class="modal-backdrop" id="admin-delete-modal-backdrop" aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="admin-delete-modal-title">
+      <h2 class="modal-title" id="admin-delete-modal-title">Confirm deletion</h2>
+      <p class="modal-body">This action is permanent and will immediately invalidate any cached data.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="admin-delete-cancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="admin-delete-confirm">Delete permanently</button>
+      </div>
+    </div>
+  </div>
 {% endblock %}

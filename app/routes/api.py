@@ -2,13 +2,12 @@ from flask import Blueprint, g, jsonify, request, url_for
 from sqlalchemy import select
 
 from app.extensions import db
-from app.models import Post, Tag, utcnow
+from app.models import Bookmark, Post, PostLink, Tag, utcnow
 from app.services.auth_utils import (
     get_current_user,
     is_post_owner_or_admin,
     login_required,
     record_audit_log,
-    roles_required,
 )
 from app.services.cache import CacheService, cache_service
 from app.services.sanitizer import (
@@ -21,6 +20,7 @@ from app.services.sanitizer import (
     validate_cover_url,
 )
 from app.services.search import DEFAULT_LIMIT, MAX_LIMIT, query_published_posts
+from app.services.urls import validate_post_links
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
 
@@ -39,6 +39,19 @@ def _sync_post_tags(post: Post, raw_tags: list[str] | str | None) -> None:
             db.session.flush()
         tag_objs.append(tag)
     post.tags = tag_objs
+
+
+def _sync_post_links(post: Post, raw_links: object) -> None:
+    cleaned = validate_post_links(raw_links)
+    post.links = [
+        PostLink(
+            label=item["label"],
+            url=item["url"],
+            domain=item["domain"],
+            sort_order=item["sort_order"],
+        )
+        for item in cleaned
+    ]
 
 
 @api_bp.get("/posts")
@@ -63,7 +76,6 @@ def list_posts():
     if sort not in {"latest", "oldest"}:
         return jsonify({"error": "Invalid sort parameter; expected 'latest' or 'oldest'"}), 400
 
-    # Cache first-page non-search feeds under versioned keys
     if not cursor and not q:
         cache_key = cache_service.feed_key(limit, tag, sort)
         cached = cache_service.get_json(cache_key)
@@ -96,9 +108,8 @@ def list_posts():
 
 @api_bp.post("/preview")
 @login_required
-@roles_required("author", "admin")
 def preview_markdown():
-    """Render and nh3-sanitize Markdown for the live Author Studio preview."""
+    """Render and nh3-sanitize Markdown for the live Studio preview."""
     data = request.get_json(silent=True) or {}
     md = str(data.get("markdown") or "")
     clean_html = render_sanitized_markdown(md)
@@ -110,15 +121,15 @@ def preview_markdown():
 
 @api_bp.post("/posts")
 @login_required
-@roles_required("author", "admin")
 def create_post():
-    """Create a new draft or published post with strict nh3 sanitization."""
+    """Create a new draft or published post with strict nh3 sanitization and safe links."""
     user = get_current_user()
     assert user is not None
 
     data = request.get_json(silent=True) or {}
     title = (data.get("title") or "").strip()
     subtitle = (data.get("subtitle") or "").strip() or None
+    cover_alt = (data.get("cover_alt") or "").strip()[:240] or None
     body_markdown = (data.get("body_markdown") or "").strip()
     status = (data.get("status") or "draft").strip().lower()
     raw_cover = data.get("cover_url") if "cover_url" in data else data.get("cover_image_url")
@@ -132,6 +143,7 @@ def create_post():
 
     try:
         cover_url = validate_cover_url(raw_cover)
+        cleaned_links = validate_post_links(data.get("links"))
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
@@ -146,6 +158,7 @@ def create_post():
         subtitle=subtitle[:300] if subtitle else None,
         excerpt=excerpt,
         cover_image_url=cover_url,
+        cover_alt=cover_alt,
         slug=slug,
         body_markdown=body_markdown,
         body_html=body_html,
@@ -153,6 +166,15 @@ def create_post():
         reading_time_minutes=reading_time,
         published_at=utcnow() if status == "published" else None,
     )
+    post.links = [
+        PostLink(
+            label=item["label"],
+            url=item["url"],
+            domain=item["domain"],
+            sort_order=item["sort_order"],
+        )
+        for item in cleaned_links
+    ]
     db.session.add(post)
     db.session.flush()
     _sync_post_tags(post, data.get("tags"))
@@ -173,6 +195,7 @@ def create_post():
                 "status": post.status,
                 "body_html": post.body_html,
                 "reading_time_minutes": post.reading_time_minutes,
+                "link_count": len(post.links),
                 "edit_url": url_for("posts.studio_edit", post_id=post.id),
                 "view_url": url_for("posts.post_detail", slug=post.slug),
             }
@@ -183,13 +206,22 @@ def create_post():
 
 @api_bp.put("/posts/<int:post_id>")
 @login_required
-@roles_required("author", "admin")
 def update_post(post_id: int):
-    """Update an existing post (ownership enforced) and invalidate caches."""
+    """Update an existing post (strict ownership or admin enforced)."""
+    user = get_current_user()
+    assert user is not None
+
     post = db.session.get(Post, post_id)
     if post is None:
         return jsonify({"error": "Post not found"}), 404
-    if not is_post_owner_or_admin(get_current_user(), post):
+    if not is_post_owner_or_admin(user, post):
+        record_audit_log(
+            action="security.idor_attempt",
+            target_type="post",
+            target_id=post_id,
+            details=f"Blocked unauthorized post update by @{user.username}",
+        )
+        db.session.commit()
         return jsonify({"error": "Forbidden"}), 403
 
     data = request.get_json(silent=True) or {}
@@ -204,6 +236,9 @@ def update_post(post_id: int):
     if "subtitle" in data:
         sub = (data.get("subtitle") or "").strip()
         post.subtitle = sub[:300] if sub else None
+
+    if "cover_alt" in data:
+        post.cover_alt = (data.get("cover_alt") or "").strip()[:240] or None
 
     if "body_markdown" in data:
         md = (data.get("body_markdown") or "").strip()
@@ -222,6 +257,12 @@ def update_post(post_id: int):
         raw_cover = data.get("cover_url") if "cover_url" in data else data.get("cover_image_url")
         try:
             post.cover_image_url = validate_cover_url(raw_cover)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+
+    if "links" in data:
+        try:
+            _sync_post_links(post, data.get("links"))
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
 
@@ -253,6 +294,7 @@ def update_post(post_id: int):
                 "status": post.status,
                 "body_html": post.body_html,
                 "reading_time_minutes": post.reading_time_minutes,
+                "link_count": len(post.links),
                 "edit_url": url_for("posts.studio_edit", post_id=post.id),
                 "view_url": url_for("posts.post_detail", slug=post.slug),
             }
@@ -263,13 +305,22 @@ def update_post(post_id: int):
 
 @api_bp.delete("/posts/<int:post_id>")
 @login_required
-@roles_required("author", "admin")
 def delete_post(post_id: int):
-    """Delete a post (ownership enforced) and invalidate caches."""
+    """Delete a post (strict ownership or admin enforced) and invalidate caches."""
+    user = get_current_user()
+    assert user is not None
+
     post = db.session.get(Post, post_id)
     if post is None:
         return jsonify({"error": "Post not found"}), 404
-    if not is_post_owner_or_admin(get_current_user(), post):
+    if not is_post_owner_or_admin(user, post):
+        record_audit_log(
+            action="security.idor_attempt",
+            target_type="post",
+            target_id=post_id,
+            details=f"Blocked unauthorized post delete by @{user.username}",
+        )
+        db.session.commit()
         return jsonify({"error": "Forbidden"}), 403
 
     old_slug = post.slug
@@ -285,3 +336,27 @@ def delete_post(post_id: int):
     cache_service.invalidate_post(old_slug)
 
     return jsonify({"deleted": True, "id": post_id}), 200
+
+
+@api_bp.post("/bookmarks/<int:post_id>")
+@login_required
+def toggle_bookmark(post_id: int):
+    """Toggle a published post in the current user's Reading List."""
+    user = get_current_user()
+    assert user is not None
+
+    post = db.session.get(Post, post_id)
+    if post is None or post.status != "published":
+        return jsonify({"error": "Post not found"}), 404
+
+    existing = db.session.scalar(
+        select(Bookmark).where(Bookmark.user_id == user.id, Bookmark.post_id == post_id)
+    )
+    if existing is not None:
+        db.session.delete(existing)
+        db.session.commit()
+        return jsonify({"bookmarked": False, "post_id": post_id}), 200
+
+    db.session.add(Bookmark(user_id=user.id, post_id=post_id))
+    db.session.commit()
+    return jsonify({"bookmarked": True, "post_id": post_id}), 200

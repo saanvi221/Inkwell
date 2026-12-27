@@ -4,40 +4,34 @@
 
 **Live Demo:** _Add Render URL after deployment_
 
-Inkwell is a production-hardened, multi-user publishing platform built with **Flask**, **PostgreSQL 16**, **Redis 7**, **SQLAlchemy 2.x**, and an editorial Light/Dark UI. Every performance figure below is measured directly by `scripts/benchmark.py` against a seeded **5,000-post** PostgreSQL database and live Redis cache—zero fabricated numbers.
-
-## Screenshots
-
-| Editorial Feed & Search | Author Studio (Split-Pane) | Measured Benchmarks |
-| --- | --- | --- |
-| `docs/screenshots/feed.png` | `docs/screenshots/studio.png` | `docs/screenshots/benchmarks.png` |
+Inkwell is a production-hardened, multi-user publishing platform built with **Flask**, **PostgreSQL 16**, **Redis 7**, **SQLAlchemy 2.x**, and a warm literary editorial UI (**Warm Archival Paper** / **Midnight Desk** / **Sepia Reading Room**). Every member can publish essays immediately, upload real photos (EXIF-stripped via Pillow), attach up to 6 external live reference URLs, bookmark a personal Reading List, and sign in with Password, Email OTP, or Phone OTP.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Browser["Editorial UI (Jinja2 + ES6 + CSP)"] --> Flask["Flask App Factory / Gunicorn"]
-    Flask -->|"1. lookup (post:{slug}, feed:v{ver})"| Redis["Redis 7 (Upstash TLS)"]
+    Browser["Editorial UI (Jinja2 + ES6 + CSP Nonce)"] --> Flask["Flask App Factory / Gunicorn + Compress"]
+    Flask -->|"1. lookup (post:{slug}, feed:v{ver}, OTP hashes)"| Redis["Redis 7 (Upstash TLS)"]
     Flask -->|"2. on miss / write"| PG["PostgreSQL 16 (Neon)"]
-    Flask -->|"auth & rate limits"| Limiter["Flask-Limiter (5/min auth)"]
-    PG -->|"GIN FTS + Keyset B-Tree"| Flask
+    Flask -->|"JPEG/PNG/WEBP (EXIF stripped)"| Media["Media Storage (Local / Cloudinary)"]
+    Flask -->|"Email / SMS OTP adapters"| OTP["Resend / SMTP / SMS Provider"]
 ```
 
-## Security & Engineering Highlights
+## Key Features & Security Highlights
 
 | Area | Implementation |
 | --- | --- |
-| **Authentication** | Session-based auth with Werkzeug `scrypt` hashing, `HttpOnly`, `SameSite=Lax`, configurable `SESSION_COOKIE_SECURE` |
-| **Authorization (RBAC)** | 3-tier roles (`reader`, `author`, `admin`) + strict ownership checks (`post.author_id == current_user.id or role == 'admin'`) preventing IDOR; admin self-demotion guard |
-| **XSS & CSRF Protection** | Global `Flask-WTF` CSRF (`X-CSRFToken` header on `fetch`), `nh3` HTML sanitization with strict tag/attribute allowlist and `url_schemes={"http", "https"}` |
-| **Security Headers** | Nonce-based `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin` |
-| **Pagination & Search** | Base64 keyset cursor pagination (`(published_at, id) < (cursor_ts, cursor_id)` — zero `OFFSET`) + PostgreSQL GIN full-text search (`websearch_to_tsquery` + safe `<mark>` `ts_headline`) |
-| **Caching & Abuse Guard** | Versioned Redis keys (`feed:v{ver}:...`) for O(1) write invalidation without `KEYS`/`SCAN`, plus `Flask-Limiter` (`5/min` on auth) with clean in-memory fallback |
-| **Observability** | Live response headers (`X-Cache`, `X-Response-Time-Ms`, `X-Query-Mode`), collapsible bottom-right Telemetry Pill, `/health`, and `/benchmarks` |
+| **Simplified 2-Tier RBAC** | `user` (default for every signup/OTP login — can publish, upload photos, attach live links, bookmark, and edit/delete **only own posts**; cross-user attempts return `403` + `AuditLog`) and `admin` (full moderation, user roles, media gallery, audit log, self-demotion guard) |
+| **Auth & OTP Login** | 3-tab `/login` (**Password** \| **Email OTP** \| **Phone OTP**); Gmail canonicalization (`ALLOW_ONLY_GMAIL` flag); E.164 phone validation; HMAC-SHA256 hashed 6-digit OTPs in Redis (5m TTL, 60s cooldown, 5-attempt lockout, single-use, anti-enumeration); Werkzeug `scrypt` hashing + 10-char password min + brute-force lockout |
+| **Safe Photo Uploads** | `POST /api/media/upload` (max 5 MB, JPEG/PNG/WEBP verified via magic bytes; rejects SVG/HTML/executables), re-encoded with Pillow (`exif_transpose`, EXIF/GPS stripped, max width `1600px`), UUID filenames, local `instance/uploads/` or optional Cloudinary HTTPS adapter, served with `X-Content-Type-Options: nosniff` + immutable cache |
+| **Live URL Attachments** | Up to 6 external `http://`/`https://` reference cards per post (no server-side fetching / SSRF protection), rendered with `target="_blank" rel="noopener noreferrer nofollow ugc"` |
+| **XSS, CSRF & Headers** | Global `Flask-WTF` CSRF (`X-CSRFToken`), `nh3` HTML sanitization, nonce-based `Content-Security-Policy`, `X-Frame-Options: DENY`, `Permissions-Policy`, conditional `HSTS`, `ProxyFix`, `Flask-Compress` |
+| **Editorial Reading Room** | Warm Archival Paper (`#FAF7F2`) / Midnight Desk (`#11100E`) / Sepia mode, `Newsreader` + `Plus Jakarta Sans` + `JetBrains Mono`, Focus Mode, `A-`/`A+`, Serif/Sans toggle, auto TOC scroll-spy, Copy Code buttons, image lightbox, Command Palette (`/` / `Ctrl+K`) |
+| **Minimal Public Surface** | Public `GET /health` returns only `{"status": "ok"}`; internal telemetry headers & pill are emitted **only** in `DEBUG=True` or for `admin` users; `/benchmarks` route removed (benchmark scripts and measured reports remain in `docs/benchmarks/`) |
 
-## Real Measured Benchmarks (`5,000` Published Posts)
+## Measured Benchmarks (`5,000` Published Posts)
 
-Copied directly from [`docs/benchmarks/REPORT.md`](docs/benchmarks/REPORT.md) (measured at `2026-12-25T10:01:30.412671+00:00` on `postgresql` + `redis`, Python `3.14.2`):
+Historical benchmark measurements from [`docs/benchmarks/REPORT.md`](docs/benchmarks/REPORT.md) (`postgresql` + `redis`, Python `3.14.2`, `2026-12-25T10:01:30.412671+00:00`):
 
 | Benchmark | Baseline | Optimized | Speedup |
 | --- | ---: | ---: | ---: |
@@ -46,27 +40,32 @@ Copied directly from [`docs/benchmarks/REPORT.md`](docs/benchmarks/REPORT.md) (m
 | Deep Pagination (depth `4000`, `server_execution_time`) | OFFSET: `4.573 ms` | Keyset: `0.069 ms` | `66.28x` |
 | Post Read (end-to-end, includes Redis RTT; `redis`) | Cold DB: `820.04 ms` | Warm Cache: `205.526 ms` | `3.99x` |
 
-> Note: Search and pagination timings are PostgreSQL server-side `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` execution times (excluding client/network RTT). For common terms, `ILIKE` with `LIMIT 20` can terminate early on a sequential scan; selective terms hit `ix_posts_fts_gin` directly. Redis timings are end-to-end and include network RTT.
-
 ## Automated Tests
 
-- **PyTest Integration Suite:** **`19 passed`** (`pytest -v --tb=short`)
-  - `tests/test_auth_rbac.py` — registration role lock, login/logout, RBAC `403`, author upgrade audit log, IDOR block, admin moderation & self-demotion guard
-  - `tests/test_posts_cache.py` — CRUD, slug dedup, reading time, `MISS -> HIT` cache sequence, immediate invalidation on edit & delete
-  - `tests/test_search_pagination.py` — disjoint keyset cursor pages, `400` on invalid cursor, tag filtering, safe `<mark>` snippets
-  - `tests/test_security.py` — `nh3` XSS stripping, cover URL scheme validation, CSRF enforcement, `Flask-Limiter` `429`, `/health` & `/benchmarks` `200`
+- **PyTest Suite:** **`27 passed`** (`sqlite:///:memory:` + `SimpleCache` + `tmp_path` uploads, zero impact on remote Neon DB)
+  - `tests/test_auth_rbac.py` (5 tests) — forced `user` role, 10-char password, immediate Studio access, cross-user `403` + `AuditLog` IDOR logging, admin moderation & self-demotion guard
+  - `tests/test_media_links.py` (5 tests) — auth guard, JPEG EXIF stripping + `nosniff`, SVG/fake PNG/oversize blocking, media ownership `403`, live URL validation & `nofollow ugc`
+  - `tests/test_otp_security.py` (4 tests) — Gmail canonicalization, `ALLOW_ONLY_GMAIL` toggle, E.164 phone validation, cooldown/single-use/5-attempt lockout
+  - `tests/test_posts_cache.py` (4 tests) — CRUD/slug dedup/read time, admin `MISS -> HIT` sequence, write/delete invalidation, bookmark Reading List flow
+  - `tests/test_search_pagination.py` (4 tests) — disjoint keyset cursor pages, `400` invalid cursor, tag filtering, safe `<mark>` snippets
+  - `tests/test_security.py` (5 tests) — `nh3` XSS guard, cover URL scheme guard, CSRF enforcement, `429` rate limiting, minimal `/health`, `/benchmarks` `404`, non-admin telemetry hiding
 
 ## REST API Surface
 
 | Method | Endpoint | Auth | Description |
 | --- | --- | --- | --- |
-| `GET` | `/api/posts?limit&cursor&tag&q&sort` | Public | Keyset-paginated feed & GIN FTS search (`{items, next_cursor, has_more, query_mode, elapsed_ms}`) |
-| `POST` | `/api/preview` | `author`/`admin` | Live Markdown → `nh3`-sanitized HTML preview |
-| `POST` | `/api/posts` | `author`/`admin` | Create draft or published essay (sanitized + cache invalidated) |
+| `GET` | `/api/posts?limit&cursor&tag&q&sort` | Public | Keyset-paginated feed & GIN FTS search |
+| `POST` | `/api/preview` | Logged in | Live Markdown → `nh3`-sanitized HTML preview |
+| `POST` | `/api/posts` | Logged in | Create draft/published essay with photos & up to 6 live links |
 | `PUT` | `/api/posts/<id>` | Owner/`admin` | Update essay & immediately invalidate cache |
 | `DELETE` | `/api/posts/<id>` | Owner/`admin` | Delete essay & immediately invalidate cache |
-| `GET` | `/health` | Public | DB (`SELECT 1`) and cache backend readiness probe |
-| `GET` | `/benchmarks` | Public | Live dashboard reading `docs/benchmarks/latest.json` |
+| `POST` | `/api/media/upload` | Logged in | Safe JPEG/PNG/WEBP upload (`15/hr`, EXIF stripped, max 5 MB) |
+| `GET` | `/media/<filename>` | Public | Serve local uploaded media (`nosniff`, immutable cache) |
+| `DELETE` | `/api/media/<id>` | Owner/`admin` | Delete uploaded image |
+| `POST` | `/api/bookmarks/<id>` | Logged in | Toggle essay in Reading List |
+| `POST` | `/auth/otp/request` | Public (`3/min`) | Request 6-digit Email or Phone OTP (anti-enumeration) |
+| `POST` | `/auth/otp/verify` | Public (`10/min`) | Verify OTP, rotate session, sign in / create `user` |
+| `GET` | `/health` | Public | Minimal readiness probe (`{"status": "ok"}`) |
 
 ## Local Setup
 
@@ -74,30 +73,21 @@ Copied directly from [`docs/benchmarks/REPORT.md`](docs/benchmarks/REPORT.md) (m
 python -m venv venv
 venv\Scripts\activate          # Windows (or: source venv/bin/activate)
 pip install -r requirements.txt
-copy .env.example .env         # Populate SECRET_KEY (DATABASE_URL/REDIS_URL optional locally)
+copy .env.example .env         # Optional external keys for Cloudinary / Resend / SMTP / SMS
 flask --app run db upgrade
 python scripts/seed_posts.py --posts 5000 --authors 20
-python scripts/benchmark.py
 python run.py
 ```
 
-Run tests locally (isolated SQLite `:memory:` + `SimpleCache`, safe alongside `.env`):
+Run isolated tests locally:
 
 ```bash
+set DATABASE_URL=sqlite:///:memory:
+set REDIS_URL=
+set FLASK_ENV=testing
 pytest -v --tb=short
 ```
 
-## Docker Compose (`web` + `postgres:16` + `redis:7`)
+## Optional Production Env Keys
 
-```bash
-docker compose up --build
-```
-
-The app runs migrations automatically and starts Gunicorn at `http://127.0.0.1:5000`.
-
-## Render Deployment Settings (Neon + Upstash)
-
-- **Build Command:** `pip install -r requirements.txt`
-- **Pre-Deploy / Start Command:** `flask --app run db upgrade && gunicorn "run:app" --bind 0.0.0.0:$PORT --workers 2 --threads 2 --timeout 60`
-- **Health Check Path:** `/health`
-- **Environment Variables (keys only):** `SECRET_KEY`, `FLASK_ENV` (`production`), `SESSION_COOKIE_SECURE` (`true`), `DATABASE_URL` (Neon PostgreSQL), `REDIS_URL` (Upstash `rediss://`)
+`SECRET_KEY`, `FLASK_ENV`, `SESSION_COOKIE_SECURE`, `TRUST_PROXY`, `DATABASE_URL`, `REDIS_URL`, `ALLOW_ONLY_GMAIL`, `CHECK_EMAIL_DELIVERABILITY`, `RESEND_API_KEY`, `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMS_PROVIDER`, `SMS_API_KEY`, `SMS_SENDER_ID`, `CLOUDINARY_URL`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`.

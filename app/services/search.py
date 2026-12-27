@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 import nh3
 from sqlalchemy import asc, desc, func, literal_column, or_, select, tuple_
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.extensions import db
 from app.models import Post, Tag
@@ -63,22 +64,31 @@ def serialize_post_summary(post: Post, snippet: str | None = None) -> dict:
     """Serialize a Post row for /api/posts JSON responses."""
     published_iso = post.published_at.isoformat() if post.published_at else None
     published_label = post.published_at.strftime("%b %d, %Y") if post.published_at else ""
+    links = [
+        {"id": lnk.id, "label": lnk.label, "url": lnk.url, "domain": lnk.domain}
+        for lnk in (post.links or [])
+    ]
     return {
         "id": post.id,
+        "author_id": post.author_id,
         "title": post.title,
         "slug": post.slug,
         "subtitle": post.subtitle,
         "excerpt": post.excerpt or post.subtitle or "",
         "snippet": snippet,
         "cover_image_url": post.cover_image_url,
+        "cover_alt": post.cover_alt or post.title,
         "reading_time_minutes": post.reading_time_minutes,
         "published_at": published_iso,
         "published_label": published_label,
         "author": {
+            "id": post.author.id,
             "username": post.author.username,
             "display_name": post.author.display_name,
         },
         "tags": [{"name": t.name, "slug": t.slug} for t in post.tags],
+        "links": links,
+        "link_count": len(links),
     }
 
 
@@ -117,7 +127,15 @@ def query_published_posts(
     dialect_name = db.session.get_bind().dialect.name
     is_postgres = dialect_name == "postgresql"
 
-    stmt = select(Post).where(Post.status == "published", Post.published_at.is_not(None))
+    stmt = (
+        select(Post)
+        .options(
+            joinedload(Post.author),
+            selectinload(Post.tags),
+            selectinload(Post.links),
+        )
+        .where(Post.status == "published", Post.published_at.is_not(None))
+    )
 
     if tag_slug:
         stmt = stmt.where(Post.tags.any(Tag.slug == tag_slug))

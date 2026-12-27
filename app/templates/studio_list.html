@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 
-{% block title %}Author Studio — Inkwell{% endblock %}
+{% block title %}Your Studio — Inkwell{% endblock %}
 
 {% block content %}
   <section class="studio-list-header">
     <div>
-      <div class="hero__eyebrow">Author Studio</div>
+      <div class="hero__eyebrow">Writing Studio</div>
       <h1 class="auth-title">Your essays &amp; drafts</h1>
     </div>
     <a href="{{ url_for('posts.studio_new') }}" class="btn btn-primary">+ New Essay</a>
@@ -19,6 +19,7 @@
             <th>Title</th>
             <th>Status</th>
             <th>Read Time</th>
+            <th>Links</th>
             <th>Updated</th>
             <th class="text-right">Actions</th>
           </tr>
@@ -36,6 +37,7 @@
                 <span class="status-pill status-pill--{{ post.status }}">{{ post.status }}</span>
               </td>
               <td class="mono">{{ post.reading_time_minutes }}m</td>
+              <td class="mono">{{ post.links | length }}</td>
               <td>{{ post.updated_at.strftime('%b %d, %Y') }}</td>
               <td class="text-right table-actions">
                 <a href="{{ url_for('posts.studio_edit', post_id=post.id) }}" class="btn btn-secondary btn-sm">Edit</a>
@@ -58,7 +60,7 @@
     <section class="empty-state">
       <div class="empty-state__eyebrow">Blank Page</div>
       <h2 class="empty-state__title">No essays in your studio yet</h2>
-      <p class="empty-state__body">Open the split-pane Markdown editor to draft and publish your first essay.</p>
+      <p class="empty-state__body">Open the split-pane editor to draft with photos, live links, and instant Markdown preview.</p>
       <a href="{{ url_for('posts.studio_new') }}" class="btn btn-primary">Write your first essay</a>
     </section>
   {% endif %}
@@ -76,5 +78,5 @@
 {% endblock %}
 
 {% block scripts %}
-  <script src="{{ url_for('static', filename='js/studio.js') }}" defer></script>
+  <script src="{{ asset_url('js/studio.js') }}" defer></script>
 {% endblock %}

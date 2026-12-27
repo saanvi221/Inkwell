@@ -13,30 +13,24 @@
             <span class="mono">@{{ user.username }}</span>
             <span class="post-meta__dot">·</span>
             <span>{{ user.email }}</span>
+            {% if user.email_verified_at %}
+              <span class="verified-badge">✓ Email verified</span>
+            {% endif %}
           </p>
+          {% if user.phone_e164 %}
+            <p class="post-meta">
+              <span class="mono">{{ user.phone_e164 }}</span>
+              {% if user.phone_verified_at %}
+                <span class="verified-badge">✓ Phone verified</span>
+              {% endif %}
+            </p>
+          {% endif %}
         </div>
         <span class="role-badge role-badge--{{ user.role }}">{{ user.role }}</span>
       </div>
 
-      {% if user.role == 'reader' %}
-        <div class="author-upgrade-box">
-          <div>
-            <h2 class="author-upgrade-box__title">Ready to publish on Inkwell?</h2>
-            <p class="author-upgrade-box__desc">
-              Enable Author Mode to unlock the split-pane Markdown Studio, draft management, and publishing tools.
-            </p>
-          </div>
-          <form method="post" action="{{ url_for('auth.profile') }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="intent" value="enable_author">
-            <button type="submit" class="btn btn-primary">Enable Author Mode</button>
-          </form>
-        </div>
-      {% endif %}
-
       <form method="post" action="{{ url_for('auth.profile') }}" class="auth-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="intent" value="update_profile">
 
         <div class="form-field">
           <label for="display_name" class="form-label">Display name</label>
@@ -60,7 +54,7 @@
             name="bio"
             rows="3"
             class="form-input {% if errors.get('bio') %}is-invalid{% endif %}"
-            placeholder="What do you write or read about?"
+            placeholder="What do you write about?"
           >{{ user.bio or '' }}</textarea>
           {% if errors.get('bio') %}
             <p class="field-error">{{ errors['bio'] }}</p>
@@ -69,9 +63,8 @@
 
         <div class="profile-actions">
           <button type="submit" class="btn btn-primary">Save profile</button>
-          {% if has_endpoint('posts.studio') and user.role in ['author', 'admin'] %}
-            <a href="{{ url_for('posts.studio') }}" class="btn btn-secondary">Open Author Studio</a>
-          {% endif %}
+          <a href="{{ url_for('posts.studio') }}" class="btn btn-secondary">Open Studio</a>
+          <a href="{{ url_for('posts.bookmarks') }}" class="btn btn-secondary">Reading List</a>
         </div>
       </form>
     </div>

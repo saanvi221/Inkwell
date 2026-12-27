@@ -1,6 +1,6 @@
 def test_post_crud_slug_dedup_and_reading_time(client, make_user, login_as):
-    make_user("author_crud", role="author")
-    login_as("author_crud")
+    make_user("user_crud", role="user")
+    login_as("user_crud")
 
     long_body = " ".join(["engineering"] * 450)
     r1 = client.post(
@@ -24,9 +24,9 @@ def test_post_crud_slug_dedup_and_reading_time(client, make_user, login_as):
     assert del_resp.get_json()["deleted"] is True
 
 
-def test_post_detail_cache_miss_then_hit(client, make_user, login_as):
-    make_user("cache_author", role="author")
-    login_as("cache_author")
+def test_post_detail_cache_miss_then_hit_for_admin(client, make_user, login_as):
+    make_user("cache_admin", role="admin")
+    login_as("cache_admin")
 
     create_resp = client.post(
         "/api/posts",
@@ -37,7 +37,6 @@ def test_post_detail_cache_miss_then_hit(client, make_user, login_as):
         },
     )
     slug = create_resp.get_json()["slug"]
-    client.post("/logout")
 
     r_miss = client.get(f"/posts/{slug}")
     assert r_miss.status_code == 200
@@ -48,17 +47,13 @@ def test_post_detail_cache_miss_then_hit(client, make_user, login_as):
     assert r_hit.headers.get("X-Cache") == "HIT"
 
 
-def test_cache_invalidates_immediately_on_edit(client, make_user, login_as):
-    make_user("inv_author", role="author")
-    login_as("inv_author")
+def test_cache_invalidates_immediately_on_edit_and_delete(client, make_user, login_as):
+    make_user("inv_admin", role="admin")
+    login_as("inv_admin")
 
     create_resp = client.post(
         "/api/posts",
-        json={
-            "title": "Original Cached Title",
-            "body_markdown": "Initial body text.",
-            "status": "published",
-        },
+        json={"title": "Original Cached Title", "body_markdown": "Initial.", "status": "published"},
     )
     data = create_resp.get_json()
     post_id, slug = data["id"], data["slug"]
@@ -66,28 +61,33 @@ def test_cache_invalidates_immediately_on_edit(client, make_user, login_as):
     assert client.get(f"/posts/{slug}").headers.get("X-Cache") == "MISS"
     assert client.get(f"/posts/{slug}").headers.get("X-Cache") == "HIT"
 
-    upd = client.put(f"/api/posts/{post_id}", json={"title": "Updated Fresh Title"})
-    assert upd.status_code == 200
-
+    assert client.put(f"/api/posts/{post_id}", json={"title": "Updated Fresh Title"}).status_code == 200
     after = client.get(f"/posts/{slug}")
-    assert after.status_code == 200
     assert after.headers.get("X-Cache") == "MISS"
     assert b"Updated Fresh Title" in after.data
 
+    assert client.delete(f"/api/posts/{post_id}").status_code == 200
+    assert client.get(f"/posts/{slug}").status_code == 404
 
-def test_cache_invalidates_immediately_on_delete(client, make_user, login_as):
-    make_user("del_author", role="author")
-    login_as("del_author")
+
+def test_bookmark_add_list_and_remove_flow(client, make_user, login_as):
+    make_user("bm_user", role="user")
+    login_as("bm_user")
 
     create_resp = client.post(
         "/api/posts",
-        json={"title": "Soon Deleted Post", "body_markdown": "Goodbye.", "status": "published"},
+        json={"title": "Bookmarkable Essay", "body_markdown": "Save me.", "status": "published"},
     )
-    data = create_resp.get_json()
-    post_id, slug = data["id"], data["slug"]
+    post_id = create_resp.get_json()["id"]
 
-    assert client.get(f"/posts/{slug}").headers.get("X-Cache") == "MISS"
-    assert client.get(f"/posts/{slug}").headers.get("X-Cache") == "HIT"
+    add = client.post(f"/api/bookmarks/{post_id}")
+    assert add.status_code == 200
+    assert add.get_json()["bookmarked"] is True
 
-    assert client.delete(f"/api/posts/{post_id}").status_code == 200
-    assert client.get(f"/posts/{slug}").status_code == 404
+    listing = client.get("/bookmarks")
+    assert listing.status_code == 200
+    assert b"Bookmarkable Essay" in listing.data
+
+    rem = client.post(f"/api/bookmarks/{post_id}")
+    assert rem.status_code == 200
+    assert rem.get_json()["bookmarked"] is False

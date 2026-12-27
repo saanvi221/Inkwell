@@ -1,13 +1,14 @@
 from flask import Blueprint, abort, g, render_template, request
 from sqlalchemy import desc, select
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.extensions import db
-from app.models import Post, Tag
+from app.models import Bookmark, Post, Tag
 from app.services.auth_utils import (
     get_current_user,
     is_post_owner_or_admin,
     login_required,
-    roles_required,
+    record_audit_log,
 )
 from app.services.cache import CacheService, cache_service
 from app.services.search import (
@@ -20,6 +21,14 @@ from app.services.search import (
 posts_bp = Blueprint("posts", __name__)
 
 
+def _user_bookmarked_ids() -> set[int]:
+    user = get_current_user()
+    if user is None:
+        return set()
+    rows = db.session.scalars(select(Bookmark.post_id).where(Bookmark.user_id == user.id)).all()
+    return set(rows)
+
+
 @posts_bp.get("/")
 def index():
     """Render the editorial home feed with versioned cache and keyset cursor."""
@@ -27,6 +36,7 @@ def index():
     page_size = DEFAULT_LIMIT
     cache_key = cache_service.feed_key(page_size, active_tag, "latest")
     cached = cache_service.get_json(cache_key)
+    bookmarked_ids = _user_bookmarked_ids()
 
     if cached is not None:
         g.cache_status = "HIT"
@@ -39,10 +49,16 @@ def index():
             active_tag=active_tag,
             next_cursor=cached["next_cursor"],
             has_more=cached["has_more"],
+            bookmarked_ids=bookmarked_ids,
         )
 
     stmt = (
         select(Post)
+        .options(
+            joinedload(Post.author),
+            selectinload(Post.tags),
+            selectinload(Post.links),
+        )
         .where(Post.status == "published", Post.published_at.is_not(None))
         .order_by(desc(Post.published_at), desc(Post.id))
         .limit(page_size + 1)
@@ -96,6 +112,7 @@ def index():
         active_tag=active_tag,
         next_cursor=next_cursor,
         has_more=has_more,
+        bookmarked_ids=bookmarked_ids,
     )
 
 
@@ -104,14 +121,38 @@ def post_detail(slug: str):
     """Render a published article by slug with Redis/SimpleCache post caching."""
     cache_key = cache_service.post_key(slug)
     cached_post = cache_service.get_json(cache_key)
+    user = get_current_user()
 
     if cached_post is not None:
         g.cache_status = "HIT"
         g.query_mode = f"{cache_service.backend_label().upper()}-CACHE"
-        return render_template("post_detail.html", post=cached_post)
+        is_bookmarked = (
+            user is not None
+            and db.session.scalar(
+                select(Bookmark.id).where(
+                    Bookmark.user_id == user.id, Bookmark.post_id == cached_post["id"]
+                )
+            )
+            is not None
+        )
+        can_manage = user is not None and (
+            cached_post.get("author_id") == user.id or user.role == "admin"
+        )
+        return render_template(
+            "post_detail.html",
+            post=cached_post,
+            is_bookmarked=is_bookmarked,
+            can_manage=can_manage,
+        )
 
     post_obj = db.session.scalar(
-        select(Post).where(Post.slug == slug, Post.status == "published")
+        select(Post)
+        .options(
+            joinedload(Post.author),
+            selectinload(Post.tags),
+            selectinload(Post.links),
+        )
+        .where(Post.slug == slug, Post.status == "published")
     )
     if post_obj is None:
         abort(404)
@@ -120,18 +161,56 @@ def post_detail(slug: str):
     cache_service.set_json(cache_key, serialized, CacheService.POST_TTL)
     g.cache_status = "MISS"
     g.query_mode = "PK-SLUG"
-    return render_template("post_detail.html", post=serialized)
+
+    is_bookmarked = (
+        user is not None
+        and db.session.scalar(
+            select(Bookmark.id).where(Bookmark.user_id == user.id, Bookmark.post_id == post_obj.id)
+        )
+        is not None
+    )
+    can_manage = is_post_owner_or_admin(user, post_obj)
+    return render_template(
+        "post_detail.html",
+        post=serialized,
+        is_bookmarked=is_bookmarked,
+        can_manage=can_manage,
+    )
+
+
+@posts_bp.get("/bookmarks")
+@login_required
+def bookmarks():
+    """Display the authenticated user's Reading List."""
+    user = get_current_user()
+    assert user is not None
+    rows = list(
+        db.session.scalars(
+            select(Bookmark)
+            .options(joinedload(Bookmark.post).joinedload(Post.author))
+            .where(Bookmark.user_id == user.id)
+            .order_by(desc(Bookmark.created_at), desc(Bookmark.id))
+            .limit(100)
+        )
+        .unique()
+        .all()
+    )
+    saved_posts = [serialize_post_summary(b.post) for b in rows if b.post.status == "published"]
+    return render_template("bookmarks.html", posts=saved_posts)
 
 
 @posts_bp.get("/studio")
 @login_required
-@roles_required("author", "admin")
 def studio():
-    """Author Studio workspace listing the author's drafts and published essays."""
+    """Author Studio workspace listing the user's drafts and published essays."""
     user = get_current_user()
     assert user is not None
 
-    stmt = select(Post).order_by(desc(Post.updated_at), desc(Post.id))
+    stmt = (
+        select(Post)
+        .options(selectinload(Post.tags), selectinload(Post.links))
+        .order_by(desc(Post.updated_at), desc(Post.id))
+    )
     if user.role != "admin" or request.args.get("scope") != "all":
         stmt = stmt.where(Post.author_id == user.id)
 
@@ -141,7 +220,6 @@ def studio():
 
 @posts_bp.get("/studio/new")
 @login_required
-@roles_required("author", "admin")
 def studio_new():
     """Render the distraction-free split-pane Markdown editor for a new post."""
     return render_template("studio.html", post=None)
@@ -149,12 +227,21 @@ def studio_new():
 
 @posts_bp.get("/studio/<int:post_id>/edit")
 @login_required
-@roles_required("author", "admin")
 def studio_edit(post_id: int):
     """Render the split-pane editor for an existing post (strict ownership check)."""
+    user = get_current_user()
+    assert user is not None
+
     post = db.session.get(Post, post_id)
     if post is None:
         abort(404)
-    if not is_post_owner_or_admin(get_current_user(), post):
+    if not is_post_owner_or_admin(user, post):
+        record_audit_log(
+            action="security.idor_attempt",
+            target_type="post",
+            target_id=post_id,
+            details=f"Blocked unauthorized studio edit view by @{user.username}",
+        )
+        db.session.commit()
         abort(403)
     return render_template("studio.html", post=post)

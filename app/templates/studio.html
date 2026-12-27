@@ -1,14 +1,22 @@
 {% extends "base.html" %}
 
-{% block title %}{{ 'Edit Essay' if post else 'New Essay' }} — Author Studio{% endblock %}
+{% block title %}{{ 'Edit Essay' if post else 'New Essay' }} — Studio{% endblock %}
 
 {% block content %}
+  {% set initial_links = [] %}
+  {% if post and post.links %}
+    {% for lnk in post.links %}
+      {% set _ = initial_links.append({'label': lnk.label, 'url': lnk.url}) %}
+    {% endfor %}
+  {% endif %}
+
   <div
     class="studio-shell"
     id="studio-app"
     data-post-id="{{ post.id if post else '' }}"
     data-post-status="{{ post.status if post else 'draft' }}"
     data-initial-tags='{{ (post.tags | map(attribute="name") | list) | tojson if post else "[]" }}'
+    data-initial-links='{{ initial_links | tojson }}'
   >
     <div class="studio-topbar">
       <div class="studio-topbar__left">
@@ -28,7 +36,7 @@
         </button>
         {% if post and post.status == 'published' %}
           <button type="button" class="btn btn-secondary btn-sm" id="btn-unpublish">Unpublish</button>
-          <a href="{{ url_for('posts.post_detail', slug=post.slug) }}" class="btn btn-secondary btn-sm" id="btn-view-live">View</a>
+          <a href="{{ url_for('posts.post_detail', slug=post.slug) }}" class="btn btn-secondary btn-sm">View</a>
         {% endif %}
         {% if post %}
           <button
@@ -44,59 +52,49 @@
     <div class="studio-meta-grid">
       <div class="form-field">
         <label for="studio-title" class="form-label">Title</label>
-        <input
-          type="text"
-          id="studio-title"
-          class="form-input studio-title-input"
-          placeholder="An architectural deep dive..."
-          value="{{ post.title if post else '' }}"
-        >
+        <input type="text" id="studio-title" class="form-input studio-title-input" placeholder="An architectural deep dive..." value="{{ post.title if post else '' }}">
       </div>
 
       <div class="form-field">
         <label for="studio-subtitle" class="form-label">Subtitle</label>
-        <input
-          type="text"
-          id="studio-subtitle"
-          class="form-input"
-          placeholder="Optional deck or summary line"
-          value="{{ post.subtitle or '' if post else '' }}"
-        >
+        <input type="text" id="studio-subtitle" class="form-input" placeholder="Optional summary deck" value="{{ post.subtitle or '' if post else '' }}">
       </div>
 
       <div class="form-field">
-        <label for="studio-cover-url" class="form-label">Cover Image URL (http/https)</label>
-        <input
-          type="url"
-          id="studio-cover-url"
-          class="form-input"
-          placeholder="https://images.example.com/cover.jpg"
-          value="{{ post.cover_image_url or '' if post else '' }}"
-        >
+        <label for="studio-cover-url" class="form-label">Cover Photo (Upload or Live URL)</label>
+        <div class="cover-upload-row">
+          <input type="url" id="studio-cover-url" class="form-input" placeholder="https://images.example.com/cover.jpg" value="{{ post.cover_image_url or '' if post else '' }}">
+          <button type="button" class="btn btn-secondary btn-sm" id="cover-upload-btn">Upload</button>
+          <input type="file" id="cover-file-input" accept="image/jpeg,image/png,image/webp" hidden>
+        </div>
+        <div class="cover-dropzone" id="cover-dropzone">Drop a JPEG, PNG, or WEBP photo here (max 5 MB, EXIF stripped)</div>
+        <input type="text" id="studio-cover-alt" class="form-input" placeholder="Cover photo alt text (for accessibility)" value="{{ post.cover_alt or '' if post else '' }}">
       </div>
 
       <div class="form-field">
         <label for="studio-tag-input" class="form-label">Tags (Enter or comma)</label>
         <div class="tag-pill-box" id="tag-pill-box">
           <div class="tag-pill-list" id="tag-pill-list"></div>
-          <input
-            type="text"
-            id="studio-tag-input"
-            class="tag-pill-input"
-            placeholder="postgres, caching..."
-          >
+          <input type="text" id="studio-tag-input" class="tag-pill-input" placeholder="postgres, design, python...">
         </div>
       </div>
     </div>
 
     <div class="cover-preview-wrap" id="cover-preview-wrap" {% if not post or not post.cover_image_url %}hidden{% endif %}>
-      <img
-        id="cover-preview-img"
-        src="{{ post.cover_image_url if post and post.cover_image_url else '' }}"
-        alt="Cover preview"
-        class="cover-preview-img"
-      >
+      <img id="cover-preview-img" src="{{ post.cover_image_url if post and post.cover_image_url else '' }}" alt="Cover preview" class="cover-preview-img">
+      <button type="button" class="btn btn-danger btn-sm cover-remove-btn" id="cover-remove-btn">Remove</button>
     </div>
+
+    <section class="links-builder" aria-label="External live links">
+      <div class="links-builder__head">
+        <div>
+          <strong class="form-label">Live Links &amp; References</strong>
+          <span class="field-hint"> — Attach up to 6 external http/https URLs</span>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="add-link-btn">+ Add Link</button>
+      </div>
+      <div class="links-list" id="links-list"></div>
+    </section>
 
     <div class="studio-mobile-tabs" role="tablist">
       <button type="button" class="btn btn-secondary btn-sm is-active" data-studio-tab="write">Write</button>
@@ -113,12 +111,14 @@
           <button type="button" class="md-tool" data-md="quote" title="Blockquote">“</button>
           <button type="button" class="md-tool" data-md="list" title="Bullet list">• List</button>
           <button type="button" class="md-tool" data-md="link" title="Link">Link</button>
-          <span class="mono md-read-time" id="studio-read-time">{{ post.reading_time_minutes if post else 1 }} min read</span>
+          <button type="button" class="md-tool" id="inline-photo-btn" title="Upload & insert photo">Photo</button>
+          <input type="file" id="inline-file-input" accept="image/jpeg,image/png,image/webp" hidden>
+          <span class="mono md-read-time" id="studio-word-stats">0 words · {{ post.reading_time_minutes if post else 1 }} min</span>
         </div>
         <textarea
           id="studio-markdown"
           class="studio-textarea"
-          placeholder="Write your essay in Markdown..."
+          placeholder="Write your essay in Markdown. Paste or drop an image to upload it automatically..."
           spellcheck="true"
         >{{ post.body_markdown if post else '' }}</textarea>
       </section>
@@ -131,7 +131,7 @@
           {% if post %}
             {{ post.body_html | safe }}
           {% else %}
-            <p class="preview-placeholder">Start typing Markdown on the left to see the sanitized preview...</p>
+            <p class="preview-placeholder">Start typing Markdown on the left to see the live preview...</p>
           {% endif %}
         </div>
       </section>
@@ -151,5 +151,5 @@
 {% endblock %}
 
 {% block scripts %}
-  <script src="{{ url_for('static', filename='js/studio.js') }}" defer></script>
+  <script src="{{ asset_url('js/studio.js') }}" defer></script>
 {% endblock %}

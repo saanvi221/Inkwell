@@ -4,11 +4,18 @@
 
 {% block content %}
   <section class="hero">
-    <div class="hero__eyebrow">Editorial Journal</div>
-    <h1 class="hero__title">Long-form writing on systems, software, and craft.</h1>
-    <p class="hero__subtitle">
-      A calm, fast reading surface backed by PostgreSQL keyset pagination, GIN full-text search, and versioned Redis caching.
-    </p>
+    <div class="hero__copy">
+      <div class="hero__eyebrow">Independent Journal</div>
+      <h1 class="hero__title">Thoughtful essays on systems, craft, and technology.</h1>
+      <p class="hero__subtitle">
+        A calm literary reading room where every member can publish, attach real photos and live references, and curate a personal reading list.
+      </p>
+    </div>
+    <div>
+      <a href="{{ url_for('posts.studio_new') if current_user else url_for('auth.register') }}" class="btn btn-primary">
+        Start writing
+      </a>
+    </div>
   </section>
 
   {% if tags %}
@@ -16,7 +23,7 @@
       <a href="{{ url_for('posts.index') }}" class="tag-chip {% if not active_tag %}is-active{% endif %}">All Essays</a>
       {% for tag in tags %}
         <a href="{{ url_for('posts.index', tag=tag.slug) }}" class="tag-chip {% if active_tag == tag.slug %}is-active{% endif %}">
-          #{{ tag.name }}
+          {{ tag.name }}
         </a>
       {% endfor %}
     </nav>
@@ -26,30 +33,51 @@
     <article class="featured-card">
       <a href="{{ url_for('posts.post_detail', slug=featured_post.slug) }}" class="featured-card__media">
         {% if featured_post.cover_image_url %}
-          <img src="{{ featured_post.cover_image_url }}" alt="{{ featured_post.title }}" class="cover-img" loading="lazy">
+          <img
+            src="{{ featured_post.cover_image_url }}"
+            alt="{{ featured_post.cover_alt or featured_post.title }}"
+            class="cover-img"
+            loading="lazy"
+            decoding="async"
+          >
         {% else %}
           <div class="cover-fallback">
-            <span class="cover-fallback__mono">Featured Essay</span>
+            <span class="cover-fallback__mono">Lead Story</span>
             <span class="cover-fallback__glyph">{{ featured_post.title[:1] | upper }}</span>
           </div>
         {% endif %}
       </a>
       <div class="featured-card__body">
-        <span class="post-kicker">Featured</span>
+        <span class="post-kicker">Lead Story</span>
         <h2 class="featured-card__title">
           <a href="{{ url_for('posts.post_detail', slug=featured_post.slug) }}">{{ featured_post.title }}</a>
         </h2>
         {% if featured_post.excerpt or featured_post.subtitle %}
           <p class="featured-card__excerpt">{{ featured_post.excerpt or featured_post.subtitle }}</p>
         {% endif %}
-        <div class="post-meta">
-          <span class="post-meta__author">{{ featured_post.author.display_name }}</span>
-          {% if featured_post.published_at %}
+        <div class="post-card__footer">
+          <div class="post-meta">
+            <span class="author-avatar" aria-hidden="true">{{ featured_post.author.display_name[:2] | upper }}</span>
+            <span class="post-meta__author">{{ featured_post.author.display_name }}</span>
+            {% if featured_post.published_at %}
+              <span class="post-meta__dot">·</span>
+              <time datetime="{{ featured_post.published_at }}">{{ featured_post.published_label }}</time>
+            {% endif %}
             <span class="post-meta__dot">·</span>
-            <time datetime="{{ featured_post.published_at }}">{{ featured_post.published_label }}</time>
-          {% endif %}
-          <span class="post-meta__dot">·</span>
-          <span>{{ featured_post.reading_time_minutes }} min read</span>
+            <span>{{ featured_post.reading_time_minutes }} min</span>
+          </div>
+          <div class="post-badges">
+            {% if featured_post.link_count %}
+              <span class="link-count-badge" title="External references">↗ {{ featured_post.link_count }}</span>
+            {% endif %}
+            <button
+              type="button"
+              class="bookmark-btn js-bookmark-btn {% if featured_post.id in bookmarked_ids %}is-saved{% endif %}"
+              data-post-id="{{ featured_post.id }}"
+              aria-label="Save essay to Reading List"
+              aria-pressed="{{ 'true' if featured_post.id in bookmarked_ids else 'false' }}"
+            >{{ '★' if featured_post.id in bookmarked_ids else '☆' }}</button>
+          </div>
         </div>
         {% if featured_post.tags %}
           <div class="post-tags">
@@ -63,12 +91,18 @@
   {% endif %}
 
   {% if posts %}
-    <section class="posts-grid" id="posts-grid" aria-label="Published articles">
+    <section class="posts-grid" id="posts-grid" aria-label="Published essays">
       {% for post in posts %}
         <article class="post-card">
           <a href="{{ url_for('posts.post_detail', slug=post.slug) }}" class="post-card__media">
             {% if post.cover_image_url %}
-              <img src="{{ post.cover_image_url }}" alt="{{ post.title }}" class="cover-img" loading="lazy">
+              <img
+                src="{{ post.cover_image_url }}"
+                alt="{{ post.cover_alt or post.title }}"
+                class="cover-img"
+                loading="lazy"
+                decoding="async"
+              >
             {% else %}
               <div class="cover-fallback">
                 <span class="cover-fallback__mono">{{ post.tags[0].name if post.tags else 'Essay' }}</span>
@@ -82,14 +116,25 @@
           {% if post.excerpt or post.subtitle %}
             <p class="post-card__excerpt">{{ post.excerpt or post.subtitle }}</p>
           {% endif %}
-          <div class="post-meta">
-            <span class="post-meta__author">{{ post.author.display_name }}</span>
-            {% if post.published_at %}
+          <div class="post-card__footer">
+            <div class="post-meta">
+              <span class="author-avatar" aria-hidden="true">{{ post.author.display_name[:2] | upper }}</span>
+              <span class="post-meta__author">{{ post.author.display_name }}</span>
               <span class="post-meta__dot">·</span>
-              <time datetime="{{ post.published_at }}">{{ post.published_label }}</time>
-            {% endif %}
-            <span class="post-meta__dot">·</span>
-            <span>{{ post.reading_time_minutes }} min read</span>
+              <span>{{ post.reading_time_minutes }}m</span>
+            </div>
+            <div class="post-badges">
+              {% if post.link_count %}
+                <span class="link-count-badge" title="External references">↗ {{ post.link_count }}</span>
+              {% endif %}
+              <button
+                type="button"
+                class="bookmark-btn js-bookmark-btn {% if post.id in bookmarked_ids %}is-saved{% endif %}"
+                data-post-id="{{ post.id }}"
+                aria-label="Save essay to Reading List"
+                aria-pressed="{{ 'true' if post.id in bookmarked_ids else 'false' }}"
+              >{{ '★' if post.id in bookmarked_ids else '☆' }}</button>
+            </div>
           </div>
         </article>
       {% endfor %}
@@ -106,7 +151,7 @@
           data-cursor="{{ next_cursor }}"
           data-tag="{{ active_tag }}"
         >
-          Load more articles
+          Load more essays
         </button>
       </div>
     {% endif %}
@@ -115,9 +160,9 @@
       <div class="empty-state__eyebrow">Fresh Edition</div>
       <h2 class="empty-state__title">No essays published yet</h2>
       <p class="empty-state__body">
-        The Inkwell database schema is live and connected. Publish essays as an author or run the Phase 4 seeder to populate the feed.
+        Open the Studio to publish your first essay with photos and live references.
       </p>
-      <a href="{{ url_for('health.health_check') }}" class="btn btn-secondary">Inspect /health</a>
+      <a href="{{ url_for('posts.studio_new') if current_user else url_for('auth.register') }}" class="btn btn-primary">Start writing</a>
     </section>
   {% endif %}
 

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token() }}">
-  <title>{% block title %}Inkwell — Independent Technical & Editorial Essays{% endblock %}</title>
+  <title>{% block title %}Inkwell — Independent Technical &amp; Literary Essays{% endblock %}</title>
   <script nonce="{{ csp_nonce }}">
     (function () {
       try {
@@ -19,11 +19,12 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ asset_url('css/app.css') }}">
   {% block head_extra %}{% endblock %}
 </head>
 <body>
+  <a href="#main-content" class="skip-link">Skip to content</a>
   {% block reading_progress %}{% endblock %}
 
   <header class="site-header">
@@ -35,25 +36,23 @@
 
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="{{ url_for('posts.index') }}" class="nav-link {% if request.endpoint == 'posts.index' %}is-active{% endif %}">Feed</a>
-        {% if current_user and has_endpoint('posts.studio') and current_user.role in ['author', 'admin'] %}
+        {% if current_user %}
+          <a href="{{ url_for('posts.bookmarks') }}" class="nav-link {% if request.endpoint == 'posts.bookmarks' %}is-active{% endif %}">Reading List</a>
           <a href="{{ url_for('posts.studio') }}" class="nav-link {% if request.endpoint and request.endpoint.startswith('posts.studio') %}is-active{% endif %}">Studio</a>
+          {% if current_user.role == 'admin' %}
+            <a href="{{ url_for('admin.dashboard') }}" class="nav-link {% if request.endpoint and request.endpoint.startswith('admin.') %}is-active{% endif %}">Admin</a>
+          {% endif %}
         {% endif %}
-        {% if current_user and has_endpoint('admin.dashboard') and current_user.role == 'admin' %}
-          <a href="{{ url_for('admin.dashboard') }}" class="nav-link {% if request.endpoint and request.endpoint.startswith('admin.') %}is-active{% endif %}">Admin</a>
-        {% endif %}
-        {% if has_endpoint('benchmarks.index') %}
-          <a href="{{ url_for('benchmarks.index') }}" class="nav-link {% if request.endpoint == 'benchmarks.index' %}is-active{% endif %}">Benchmarks</a>
-        {% endif %}
-        <a href="{{ url_for('health.health_check') }}" class="nav-link">Health</a>
       </nav>
 
       <div class="nav-actions">
-        <button type="button" class="kbd-pill" id="search-trigger" aria-label="Search articles (/ or Ctrl+K)" title="Search articles (/ or Ctrl+K)">
+        <button type="button" class="kbd-pill" id="search-trigger" aria-label="Search essays (/ or Ctrl+K)" title="Search essays (/ or Ctrl+K)">
           <span>Search</span>
           <kbd>/</kbd>
         </button>
 
         {% if current_user %}
+          <a href="{{ url_for('posts.studio_new') }}" class="btn btn-primary btn-sm">Write</a>
           <a href="{{ url_for('auth.profile') }}" class="nav-link nav-user-link {% if request.endpoint == 'auth.profile' %}is-active{% endif %}">
             @{{ current_user.username }}
           </a>
@@ -63,7 +62,7 @@
           </form>
         {% else %}
           <a href="{{ url_for('auth.login') }}" class="nav-link">Sign in</a>
-          <a href="{{ url_for('auth.register') }}" class="btn btn-primary btn-sm">Get started</a>
+          <a href="{{ url_for('auth.register') }}" class="btn btn-primary btn-sm">Start writing</a>
         {% endif %}
 
         <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle color theme" aria-pressed="false">
@@ -85,11 +84,11 @@
     <a href="{{ url_for('posts.index') }}" class="mobile-drawer__link">Editorial Feed</a>
     <button type="button" class="mobile-drawer__link mobile-drawer__btn" id="mobile-search-trigger">Search Essays</button>
     {% if current_user %}
+      <a href="{{ url_for('posts.studio_new') }}" class="mobile-drawer__link">New Essay</a>
+      <a href="{{ url_for('posts.studio') }}" class="mobile-drawer__link">Your Studio</a>
+      <a href="{{ url_for('posts.bookmarks') }}" class="mobile-drawer__link">Reading List</a>
       <a href="{{ url_for('auth.profile') }}" class="mobile-drawer__link">Profile (@{{ current_user.username }})</a>
-      {% if has_endpoint('posts.studio') and current_user.role in ['author', 'admin'] %}
-        <a href="{{ url_for('posts.studio') }}" class="mobile-drawer__link">Author Studio</a>
-      {% endif %}
-      {% if has_endpoint('admin.dashboard') and current_user.role == 'admin' %}
+      {% if current_user.role == 'admin' %}
         <a href="{{ url_for('admin.dashboard') }}" class="mobile-drawer__link">Admin Console</a>
       {% endif %}
       <form method="post" action="{{ url_for('auth.logout') }}">
@@ -98,9 +97,8 @@
       </form>
     {% else %}
       <a href="{{ url_for('auth.login') }}" class="mobile-drawer__link">Sign in</a>
-      <a href="{{ url_for('auth.register') }}" class="mobile-drawer__link">Create Account</a>
+      <a href="{{ url_for('auth.register') }}" class="mobile-drawer__link">Start writing</a>
     {% endif %}
-    <a href="{{ url_for('health.health_check') }}" class="mobile-drawer__link">System Health</a>
   </aside>
 
   {% include "components/search_modal.html" %}
@@ -117,7 +115,7 @@
     {% endwith %}
   </div>
 
-  <main class="main-content">
+  <main class="main-content" id="main-content" data-authenticated="{{ 'true' if current_user else 'false' }}">
     <div class="container">
       {% block content %}{% endblock %}
     </div>
@@ -125,45 +123,43 @@
 
   <footer class="site-footer">
     <div class="container site-footer__inner">
-      <span>Inkwell — Editorial publishing platform built with Flask, PostgreSQL &amp; Redis.</span>
-      <span class="mono">Keyset · GIN FTS · RBAC</span>
+      <span>Inkwell — Independent publishing journal for long-form essays and technical craft.</span>
+      <span class="mono">Warm Paper · Editorial UI</span>
     </div>
   </footer>
 
-  <aside
-    class="telemetry-pill"
-    id="telemetry-pill"
-    data-cache-backend="{{ cache_backend_name }}"
-    aria-label="System telemetry"
-  >
-    <button
-      type="button"
-      class="telemetry-toggle"
-      id="telemetry-toggle"
-      aria-expanded="false"
-      aria-controls="telemetry-panel"
+  {% if show_telemetry_pill %}
+    <aside
+      class="telemetry-pill"
+      id="telemetry-pill"
+      data-cache-backend="{{ cache_backend_name }}"
+      aria-label="Admin telemetry"
     >
-      <span class="telemetry-dot" aria-hidden="true"></span>
-      <span class="mono">Telemetry</span>
-      <span class="mono telemetry-summary" id="telemetry-summary">Backend: {{ cache_backend_name }}</span>
-    </button>
-    <div class="telemetry-panel" id="telemetry-panel" hidden>
-      <div class="telemetry-panel__head">
-        <span class="mono">Cache: <strong>{{ cache_backend_name }}</strong></span>
-        {% if has_endpoint('benchmarks.index') %}
-          <a href="{{ url_for('benchmarks.index') }}" class="auth-link mono">Benchmarks →</a>
-        {% else %}
-          <a href="/benchmarks" class="auth-link mono">Benchmarks →</a>
-        {% endif %}
+      <button
+        type="button"
+        class="telemetry-toggle"
+        id="telemetry-toggle"
+        aria-expanded="false"
+        aria-controls="telemetry-panel"
+      >
+        <span class="telemetry-dot" aria-hidden="true"></span>
+        <span class="mono">Telemetry</span>
+        <span class="mono telemetry-summary" id="telemetry-summary">{{ cache_backend_name }}</span>
+      </button>
+      <div class="telemetry-panel" id="telemetry-panel" hidden>
+        <div class="telemetry-panel__head">
+          <span class="mono">Cache: <strong>{{ cache_backend_name }}</strong></span>
+          <span class="mono muted">admin/debug</span>
+        </div>
+        <div class="telemetry-list" id="telemetry-list">
+          <div class="telemetry-empty mono">Inspect live X-Cache &amp; timing headers on API calls.</div>
+        </div>
       </div>
-      <div class="telemetry-list" id="telemetry-list">
-        <div class="telemetry-empty mono">Interact with feed or search to inspect live X-Cache &amp; timing headers.</div>
-      </div>
-    </div>
-  </aside>
+    </aside>
+    <script src="{{ asset_url('js/telemetry.js') }}" defer></script>
+  {% endif %}
 
-  <script src="{{ url_for('static', filename='js/telemetry.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+  <script src="{{ asset_url('js/app.js') }}" defer></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

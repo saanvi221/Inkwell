@@ -64,16 +64,15 @@ def _ensure_tags() -> list[Tag]:
     return tags
 
 
-def _ensure_demo_accounts(fake: Faker, total_authors: int) -> list[User]:
+def _ensure_demo_accounts(fake: Faker, total_users: int) -> list[User]:
     accounts_spec = [
         ("admin_demo", "admin@inkwell.local", "Inkwell Admin", "admin", "SEED_ADMIN_PASSWORD"),
-        ("author_one", "author1@inkwell.local", "Elena Vance", "author", "SEED_AUTHOR_PASSWORD"),
-        ("author_two", "author2@inkwell.local", "Marcus Chen", "author", "SEED_AUTHOR_PASSWORD"),
-        ("reader_demo", "reader@inkwell.local", "Samir Patel", "reader", "SEED_READER_PASSWORD"),
+        ("user_one", "user1@inkwell.local", "Elena Vance", "user", "SEED_USER_PASSWORD"),
+        ("user_two", "user2@inkwell.local", "Marcus Chen", "user", "SEED_USER_PASSWORD"),
     ]
 
     recorded_creds: list[str] = []
-    author_users: list[User] = []
+    writer_users: list[User] = []
 
     for username, email, display_name, role, env_key in accounts_spec:
         user = db.session.scalar(select(User).where(User.username == username))
@@ -82,6 +81,7 @@ def _ensure_demo_accounts(fake: Faker, total_authors: int) -> list[User]:
             user = User(
                 username=username,
                 email=email,
+                email_canonical=email.lower(),
                 display_name=display_name,
                 bio=fake.sentence(nb_words=14),
                 role=role,
@@ -90,26 +90,26 @@ def _ensure_demo_accounts(fake: Faker, total_authors: int) -> list[User]:
             user.set_password(password)
             db.session.add(user)
             recorded_creds.append(f"{role.upper()} | username={username} | email={email} | password={password}")
-        if role in {"author", "admin"}:
-            author_users.append(user)
+        writer_users.append(user)
 
-    # Create additional seeded authors up to total_authors
-    extra_needed = max(0, total_authors - len(author_users))
+    extra_needed = max(0, total_users - len([u for u in writer_users if u.role == "user"]))
     for i in range(1, extra_needed + 1):
-        uname = f"seed_author_{i:02d}"
+        uname = f"seed_user_{i:02d}"
         user = db.session.scalar(select(User).where(User.username == uname))
         if user is None:
+            email = f"{uname}@inkwell.local"
             user = User(
                 username=uname,
-                email=f"{uname}@inkwell.local",
+                email=email,
+                email_canonical=email,
                 display_name=fake.name(),
                 bio=fake.sentence(nb_words=12),
-                role="author",
+                role="user",
                 is_active=True,
             )
             user.set_password(secrets.token_urlsafe(16))
             db.session.add(user)
-        author_users.append(user)
+        writer_users.append(user)
 
     db.session.commit()
 
@@ -122,7 +122,7 @@ def _ensure_demo_accounts(fake: Faker, total_authors: int) -> list[User]:
             for line in recorded_creds:
                 fh.write(line + "\n")
 
-    return author_users
+    return writer_users
 
 
 def _commit_with_retry(attempts: int = 3) -> None:

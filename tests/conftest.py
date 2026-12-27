@@ -12,18 +12,32 @@ if str(ROOT) not in sys.path:
 from app import create_app  # noqa: E402
 from app.config import normalize_database_url  # noqa: E402
 from app.extensions import db, limiter  # noqa: E402
-from app.models import AuditLog, Post, PostTag, Tag, User, ensure_postgres_fts_index  # noqa: E402
+from app.models import (  # noqa: E402
+    AuditLog,
+    Bookmark,
+    MediaAsset,
+    Post,
+    PostLink,
+    PostTag,
+    Tag,
+    User,
+    ensure_postgres_fts_index,
+)
 from app.services.cache import cache_service  # noqa: E402
+from app.services.otp import reset_memory_otp_store  # noqa: E402
 
 
 @pytest.fixture()
-def app():
+def app(tmp_path):
     """Create an isolated Flask app using TEST_DATABASE_URL (CI) or SQLite :memory: (local)."""
     test_db_url = (os.environ.get("TEST_DATABASE_URL") or "").strip()
     test_redis_url = (os.environ.get("TEST_REDIS_URL") or "").strip()
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir(parents=True, exist_ok=True)
 
     overrides: dict = {
         "TESTING": True,
+        "DEBUG": False,
         "SECRET_KEY": "pytest-secret-key",
         "WTF_CSRF_ENABLED": False,
         "SESSION_COOKIE_SECURE": False,
@@ -31,6 +45,13 @@ def app():
         "RATELIMIT_STORAGE_URI": "memory://",
         "CACHE_TYPE": "SimpleCache",
         "CACHE_REDIS_URL": None,
+        "UPLOAD_DIR": upload_dir,
+        "ALLOW_ONLY_GMAIL": False,
+        "CHECK_EMAIL_DELIVERABILITY": False,
+        "CLOUDINARY_URL": "",
+        "CLOUDINARY_CLOUD_NAME": "",
+        "RESEND_API_KEY": "",
+        "SMTP_HOST": "",
     }
 
     if test_db_url:
@@ -48,15 +69,12 @@ def app():
     with flask_app.app_context():
         cache_service._memory.clear()
         cache_service._redis_client = None
+        reset_memory_otp_store()
         if test_db_url:
             db.create_all()
             ensure_postgres_fts_index(db.engine)
-            # Clean rows before each test on persistent CI Postgres
-            db.session.query(PostTag).delete()
-            db.session.query(Post).delete()
-            db.session.query(Tag).delete()
-            db.session.query(AuditLog).delete()
-            db.session.query(User).delete()
+            for model in (Bookmark, PostLink, MediaAsset, PostTag, Post, Tag, AuditLog, User):
+                db.session.query(model).delete()
             db.session.commit()
         else:
             db.create_all()
@@ -67,22 +85,13 @@ def app():
 
         db.session.remove()
         if test_db_url:
-            db.session.query(PostTag).delete()
-            db.session.query(Post).delete()
-            db.session.query(Tag).delete()
-            db.session.query(AuditLog).delete()
-            db.session.query(User).delete()
+            for model in (Bookmark, PostLink, MediaAsset, PostTag, Post, Tag, AuditLog, User):
+                db.session.query(model).delete()
             db.session.commit()
         else:
             db.drop_all()
         cache_service._memory.clear()
-        if test_redis_url:
-            try:
-                client = cache_service._get_redis()
-                if client is not None:
-                    client.flushdb()
-            except Exception:
-                pass
+        reset_memory_otp_store()
 
 
 @pytest.fixture()
@@ -92,11 +101,13 @@ def client(app):
 
 @pytest.fixture()
 def make_user(app):
-    def _create(username: str, role: str = "reader", password: str = "StrongPass!123"):
+    def _create(username: str, role: str = "user", password: str = "StrongPass!123"):
+        email = f"{username}@example.com"
         user = User(
             username=username,
             display_name=username.replace("_", " ").title(),
-            email=f"{username}@example.com",
+            email=email,
+            email_canonical=email.lower(),
             role=role,
             is_active=True,
         )

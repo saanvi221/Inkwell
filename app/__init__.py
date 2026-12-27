@@ -1,11 +1,13 @@
 import os
 import secrets
+from pathlib import Path
 
 from dotenv import load_dotenv
-from flask import Flask, g, jsonify, render_template, request, session
+from flask import Flask, g, jsonify, render_template, request, session, url_for
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app.config import config_by_name
-from app.extensions import cache, csrf, db, limiter, migrate
+from app.extensions import cache, compress, csrf, db, limiter, migrate
 
 
 def _ensure_secret_key() -> None:
@@ -34,18 +36,24 @@ def create_app(config_name: str | None = None, test_config: dict | None = None) 
     if test_config:
         app.config.update(test_config)
 
+    if not app.testing and app.config.get("TRUST_PROXY"):
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+
+    Path(app.config["UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
+
     db.init_app(app)
     migrate.init_app(app, db)
     cache.init_app(app)
     limiter.init_app(app)
     csrf.init_app(app)
+    compress.init_app(app)
 
     from app import models  # noqa: F401
     from app.routes.admin import admin_bp
     from app.routes.api import api_bp
     from app.routes.auth import auth_bp
-    from app.routes.benchmarks import benchmarks_bp
     from app.routes.health import health_bp
+    from app.routes.media import media_bp
     from app.routes.posts import posts_bp
     from app.services.telemetry import init_telemetry
 
@@ -55,8 +63,8 @@ def create_app(config_name: str | None = None, test_config: dict | None = None) 
     app.register_blueprint(auth_bp)
     app.register_blueprint(posts_bp)
     app.register_blueprint(api_bp)
+    app.register_blueprint(media_bp)
     app.register_blueprint(admin_bp)
-    app.register_blueprint(benchmarks_bp)
 
     @app.before_request
     def _setup_request_context() -> None:
@@ -75,10 +83,24 @@ def create_app(config_name: str | None = None, test_config: dict | None = None) 
         def has_endpoint(endpoint_name: str) -> bool:
             return endpoint_name in app.view_functions
 
+        def asset_url(filename: str) -> str:
+            static_path = Path(app.static_folder or "") / filename
+            version = ""
+            try:
+                if static_path.exists():
+                    version = str(int(static_path.stat().st_mtime))
+            except OSError:
+                version = ""
+            if version:
+                return url_for("static", filename=filename, v=version)
+            return url_for("static", filename=filename)
+
         return {
             "csp_nonce": getattr(g, "csp_nonce", ""),
             "current_user": getattr(g, "current_user", None),
             "has_endpoint": has_endpoint,
+            "asset_url": asset_url,
+            "allow_only_gmail": bool(app.config.get("ALLOW_ONLY_GMAIL", False)),
         }
 
     @app.after_request
@@ -87,18 +109,22 @@ def create_app(config_name: str | None = None, test_config: dict | None = None) 
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
         csp = (
             "default-src 'self'; "
             f"script-src 'self' 'nonce-{nonce}'; "
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
             "font-src 'self' https://fonts.gstatic.com data:; "
-            "img-src 'self' https: data:; "
-            "connect-src 'self'; "
-            "frame-ancestors 'none'; "
+            "img-src 'self' https: data: blob:; "
+            "object-src 'none'; "
             "base-uri 'self'; "
-            "form-action 'self'"
+            "frame-ancestors 'none'"
         )
         response.headers.setdefault("Content-Security-Policy", csp)
+        if app.config.get("SESSION_COOKIE_SECURE"):
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
         return response
 
     def _register_error_handler(code: int, template_name: str, default_title: str) -> None:
