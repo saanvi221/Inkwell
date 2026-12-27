@@ -7,12 +7,11 @@
     <div class="auth-card">
       <div class="hero__eyebrow">Account Access</div>
       <h1 class="auth-title">Welcome back</h1>
-      <p class="auth-subtitle">Sign in with your password, Email OTP, or Phone OTP.</p>
+      <p class="auth-subtitle">Sign in with your email and password, or use an Email OTP.</p>
 
-      <div class="auth-tabs" role="tablist" aria-label="Sign-in methods">
+      <div class="auth-tabs auth-tabs--two" role="tablist" aria-label="Sign-in methods">
         <button type="button" class="auth-tab {% if active_tab == 'password' %}is-active{% endif %}" data-auth-tab="password" role="tab" aria-selected="{{ 'true' if active_tab == 'password' else 'false' }}">Password</button>
         <button type="button" class="auth-tab {% if active_tab == 'email' %}is-active{% endif %}" data-auth-tab="email" role="tab" aria-selected="{{ 'true' if active_tab == 'email' else 'false' }}">Email OTP</button>
-        <button type="button" class="auth-tab {% if active_tab == 'phone' %}is-active{% endif %}" data-auth-tab="phone" role="tab" aria-selected="{{ 'true' if active_tab == 'phone' else 'false' }}">Phone OTP</button>
       </div>
 
       {% if error %}
@@ -44,7 +43,7 @@
       </div>
 
       <div id="auth-panel-email" data-auth-panel="email" {% if active_tab != 'email' %}hidden{% endif %}>
-        <div class="auth-form js-otp-flow" data-otp-channel="email" data-next="{{ next_url }}">
+        <div class="auth-form js-otp-flow" data-next="{{ next_url }}">
           <div class="form-alert" data-otp-error hidden role="alert"></div>
           <div class="form-notice" data-otp-notice hidden role="status"></div>
 
@@ -58,27 +57,6 @@
           <div class="form-field" data-otp-code-group hidden>
             <label for="otp-email-code" class="form-label">Verification code</label>
             <input type="text" id="otp-email-code" class="form-input otp-input" data-otp-code inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="000000">
-            <button type="button" class="btn btn-primary btn-full" data-otp-verify>Verify &amp; sign in</button>
-          </div>
-        </div>
-      </div>
-
-      <div id="auth-panel-phone" data-auth-panel="phone" {% if active_tab != 'phone' %}hidden{% endif %}>
-        <div class="auth-form js-otp-flow" data-otp-channel="phone" data-next="{{ next_url }}">
-          <div class="form-alert" data-otp-error hidden role="alert"></div>
-          <div class="form-notice" data-otp-notice hidden role="status"></div>
-
-          <div class="form-field">
-            <label for="otp-phone-input" class="form-label">Phone number (E.164)</label>
-            <input type="tel" id="otp-phone-input" class="form-input" data-otp-identifier placeholder="+919876543210" autocomplete="tel">
-            <p class="field-hint">Include country code, e.g. +919876543210 or +14155550100.</p>
-          </div>
-
-          <button type="button" class="btn btn-secondary btn-full" data-otp-send>Send SMS code</button>
-
-          <div class="form-field" data-otp-code-group hidden>
-            <label for="otp-phone-code" class="form-label">Verification code</label>
-            <input type="text" id="otp-phone-code" class="form-input otp-input" data-otp-code inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="000000">
             <button type="button" class="btn btn-primary btn-full" data-otp-verify>Verify &amp; sign in</button>
           </div>
         </div>

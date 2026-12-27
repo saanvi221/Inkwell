@@ -11,10 +11,7 @@ from flask import current_app
 
 from app.services.cache import cache_service
 from app.services.mail import send_email_otp as _mail_send_email_otp
-from app.services.sms import send_sms_otp as _sms_send_sms_otp
 
-E164_RE = re.compile(r"^\+[1-9]\d{7,14}$")
-INDIAN_E164_RE = re.compile(r"^\+91[6-9]\d{9}$")
 OTP_CODE_RE = re.compile(r"^\d{6}$")
 
 OTP_TTL_SECONDS = 300
@@ -100,15 +97,15 @@ def generate_otp_code() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
 
 
-def hash_otp(channel: str, identifier: str, code: str) -> str:
-    """Compute an HMAC-SHA256 digest for an OTP code (never store plaintext OTPs)."""
+def hash_otp(identifier: str, code: str) -> str:
+    """Compute an HMAC-SHA256 digest for an email OTP code (never store plaintext OTPs)."""
     secret = str(current_app.config.get("SECRET_KEY") or "dev-fallback").encode("utf-8")
-    msg = f"{channel}:{identifier}:{code}".encode("utf-8")
+    msg = f"email:{identifier}:{code}".encode("utf-8")
     return hmac.new(secret, msg, hashlib.sha256).hexdigest()
 
 
-def verify_otp_hash(channel: str, identifier: str, expected_hash: str, code: str) -> bool:
-    candidate = hash_otp(channel, identifier, code)
+def verify_otp_hash(identifier: str, expected_hash: str, code: str) -> bool:
+    candidate = hash_otp(identifier, code)
     return hmac.compare_digest(expected_hash or "", candidate)
 
 
@@ -141,23 +138,9 @@ def canonicalize_email(raw_email: str) -> tuple[str, str]:
     return normalized, canonical
 
 
-def validate_phone_e164(raw_phone: str) -> str:
-    """Validate phone number in strict E.164 format (e.g. +919876543210)."""
-    cleaned = re.sub(r"[\s\-()]", "", (raw_phone or "").strip())
-    if not E164_RE.match(cleaned):
-        raise ValueError("Enter a valid phone number in E.164 format (e.g. +919876543210).")
-    return cleaned
-
-
-def validate_indian_phone_e164(raw_phone: str) -> str:
-    """Validate an Indian mobile number in strict +91XXXXXXXXXX E.164 format."""
-    cleaned = re.sub(r"[\s\-()]", "", (raw_phone or "").strip())
-    if not INDIAN_E164_RE.match(cleaned):
-        raise ValueError("Enter a valid Indian mobile number in +91XXXXXXXXXX format.")
-    return cleaned
-
-
-def send_email_otp(recipient_email: str, code: str, *, display_name: str | None = None) -> tuple[bool, str]:
+def send_email_otp(
+    recipient_email: str, code: str, *, display_name: str | None = None
+) -> tuple[bool, str]:
     return _mail_send_email_otp(
         recipient_email,
         code,
@@ -166,81 +149,59 @@ def send_email_otp(recipient_email: str, code: str, *, display_name: str | None 
     )
 
 
-def send_sms_otp(phone_e164: str, code: str) -> tuple[bool, str]:
-    return _sms_send_sms_otp(phone_e164, code)
-
-
-def _otp_key(channel: str, identifier: str) -> str:
-    digest = hashlib.sha256(f"{channel}:{identifier}".encode("utf-8")).hexdigest()[:24]
+def _otp_key(canonical_email: str) -> str:
+    digest = hashlib.sha256(f"email:{canonical_email}".encode("utf-8")).hexdigest()[:24]
     return f"inkwell:otp:{digest}"
 
 
-def _cooldown_key(channel: str, identifier: str) -> str:
-    digest = hashlib.sha256(f"{channel}:{identifier}".encode("utf-8")).hexdigest()[:24]
+def _cooldown_key(canonical_email: str) -> str:
+    digest = hashlib.sha256(f"email:{canonical_email}".encode("utf-8")).hexdigest()[:24]
     return f"inkwell:otp_cd:{digest}"
 
 
-def issue_otp(channel: str, identifier: str) -> dict:
-    """Create and store an HMAC-hashed 6-digit OTP for passwordless /login."""
+def issue_email_otp(normalized_email: str, canonical_email: str) -> dict:
+    """Create, hash, store, and send a 6-digit email OTP for passwordless /login."""
     if _is_production_without_redis():
         return {
             "ok": False,
             "cooldown": False,
-            "sent": False,
-            "provider": "unavailable",
             "error": "OTP service is temporarily unavailable.",
         }
 
     cd_secs = otp_cooldown_seconds()
     ttl_secs = otp_ttl_seconds()
-    cd_key = _cooldown_key(channel, identifier)
+    cd_key = _cooldown_key(canonical_email)
     if _store_get(cd_key) is not None:
         return {
             "ok": False,
             "cooldown": True,
-            "sent": False,
-            "provider": "cooldown",
             "error": f"Please wait {cd_secs} seconds before requesting another code.",
         }
 
     code = generate_otp_code()
-    record = json.dumps({"hash": hash_otp(channel, identifier, code), "attempts": 0})
-    _store_setex(_otp_key(channel, identifier), ttl_secs, record)
+    record = json.dumps({"hash": hash_otp(canonical_email, code), "attempts": 0})
+    _store_setex(_otp_key(canonical_email), ttl_secs, record)
     _store_setex(cd_key, cd_secs, "1")
 
-    if channel == "email":
-        sent, provider = send_email_otp(identifier, code)
-    else:
-        sent, provider = send_sms_otp(identifier, code)
-
+    sent, provider = send_email_otp(normalized_email, code)
     if not sent:
         return {
             "ok": False,
             "cooldown": False,
-            "sent": False,
             "provider": provider,
-            "error": "OTP delivery provider is not configured for this environment.",
+            "error": "Could not send verification email. Please check email configuration or try again later.",
         }
 
-    result = {
-        "ok": True,
-        "cooldown": False,
-        "sent": True,
-        "provider": provider,
-        "error": None,
-    }
-    if provider == "dev-mock" and _is_non_production():
-        result["dev_code"] = code
-    return result
+    return {"ok": True, "cooldown": False, "provider": provider, "error": None}
 
 
-def verify_otp(channel: str, identifier: str, code: str) -> tuple[bool, str | None]:
-    """Verify a 6-digit OTP with constant-time compare, attempt lockout, and single-use deletion."""
+def verify_email_otp(canonical_email: str, code: str) -> tuple[bool, str | None]:
+    """Verify a 6-digit email OTP with constant-time compare, attempt lockout, and single-use deletion."""
     raw_code = (code or "").strip()
     if not OTP_CODE_RE.match(raw_code):
         return False, "Enter the 6-digit verification code."
 
-    key = _otp_key(channel, identifier)
+    key = _otp_key(canonical_email)
     raw_record = _store_get(key)
     if not raw_record:
         return False, "Verification code is invalid or expired."
@@ -258,7 +219,7 @@ def verify_otp(channel: str, identifier: str, code: str) -> tuple[bool, str | No
         return False, "Too many invalid attempts. Please request a new code."
 
     expected_hash = str(record.get("hash") or "")
-    if not verify_otp_hash(channel, identifier, expected_hash, raw_code):
+    if not verify_otp_hash(canonical_email, expected_hash, raw_code):
         attempts += 1
         if attempts >= max_att:
             _store_delete(key)

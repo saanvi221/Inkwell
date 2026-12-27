@@ -10,7 +10,6 @@ def test_register_forces_user_role_and_10_char_password(client, app):
         data={
             "display_name": "Short Pw",
             "email": "short@example.com",
-            "phone": "+919876543210",
             "password": "short",
             "confirm_password": "short",
         },
@@ -25,20 +24,13 @@ def test_register_forces_user_role_and_10_char_password(client, app):
         sent["email_code"] = code
         return True, "gmail-smtp"
 
-    def fake_sms(phone, code):
-        sent["phone_code"] = code
-        return True, "msg91"
-
-    with patch("app.routes.auth.send_email_otp", side_effect=fake_email), patch(
-        "app.routes.auth.send_sms_otp", side_effect=fake_sms
-    ):
+    with patch("app.routes.auth.send_email_otp", side_effect=fake_email):
         resp = client.post(
             "/register",
             data={
                 "username": "new_member",
                 "display_name": "New Member",
                 "email": "new.member+test@gmail.com",
-                "phone": "+919876543210",
                 "password": "StrongPassword!123",
                 "confirm_password": "StrongPassword!123",
                 "role": "admin",
@@ -48,20 +40,20 @@ def test_register_forces_user_role_and_10_char_password(client, app):
         assert resp.status_code == 302
         assert "/register/verify" in resp.headers["Location"]
 
-    # Not yet in active users until BOTH OTPs verified
+    # Not yet in active users until email OTP verified
     with app.app_context():
         assert db.session.query(User).filter_by(username="new_member").first() is None
         assert db.session.query(PendingRegistration).filter_by(username="new_member").count() == 1
 
-    assert client.post("/register/verify/email", json={"code": sent["email_code"]}).status_code == 200
-    assert client.post("/register/verify/phone", json={"code": sent["phone_code"]}).get_json()["complete"] is True
+    verify_resp = client.post("/register/verify/email", json={"code": sent["email_code"]})
+    assert verify_resp.status_code == 200
+    assert verify_resp.get_json()["complete"] is True
 
     with app.app_context():
         user = db.session.query(User).filter_by(username="new_member").one()
         assert user.role == "user"
         assert user.email_canonical == "newmember@gmail.com"
         assert user.email_verified_at is not None
-        assert user.phone_verified_at is not None
         assert user.password_hash.startswith("scrypt:")
 
 

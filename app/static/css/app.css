@@ -1110,6 +1110,10 @@ body.reader-sans .prose {
   margin-bottom: 1.4rem;
 }
 
+.auth-tabs--two {
+  grid-template-columns: repeat(2, 1fr);
+}
+
 .auth-tab {
   min-height: 38px;
   border: 0;

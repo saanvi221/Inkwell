@@ -74,7 +74,7 @@
         <thead>
           <tr>
             <th>User</th>
-            <th>Email / Phone</th>
+            <th>Email</th>
             <th>Role</th>
             <th>Active</th>
             <th class="text-right">Update</th>
@@ -87,10 +87,7 @@
                 <div class="table-title-link">{{ u.display_name }}</div>
                 <div class="table-sub mono">@{{ u.username }}</div>
               </td>
-              <td>
-                <div>{{ u.email }}</div>
-                {% if u.phone_e164 %}<div class="table-sub mono">{{ u.phone_e164 }}</div>{% endif %}
-              </td>
+              <td>{{ u.email }}</td>
               <td><span class="role-badge role-badge--{{ u.role }}">{{ u.role }}</span></td>
               <td class="mono">{{ 'active' if u.is_active else 'disabled' }}</td>
               <td class="text-right">

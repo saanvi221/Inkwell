@@ -17,14 +17,6 @@
               <span class="verified-badge">✓ Email verified</span>
             {% endif %}
           </p>
-          {% if user.phone_e164 %}
-            <p class="post-meta">
-              <span class="mono">{{ user.phone_e164 }}</span>
-              {% if user.phone_verified_at %}
-                <span class="verified-badge">✓ Phone verified</span>
-              {% endif %}
-            </p>
-          {% endif %}
         </div>
         <span class="role-badge role-badge--{{ user.role }}">{{ user.role }}</span>
       </div>
