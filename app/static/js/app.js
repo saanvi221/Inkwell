@@ -431,7 +431,10 @@
             }
             showNotice(data.message || "Verification code sent.");
             if (codeGroup) codeGroup.hidden = false;
-            if (codeInput) codeInput.focus();
+            if (codeInput) {
+              if (data.dev_code) codeInput.value = data.dev_code;
+              codeInput.focus();
+            }
             startCooldown(data.cooldown_seconds || 60);
           } catch (e) {
             showErr("Network error. Please try again.");

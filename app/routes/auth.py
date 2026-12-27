@@ -240,18 +240,19 @@ def otp_request():
         return jsonify({"error": result["error"]}), 503
 
     # Anti-enumeration: identical message whether the account already exists or not
-    return (
-        jsonify(
-            {
-                "ok": True,
-                "channel": channel,
-                "identifier": target,
-                "message": "If this contact is eligible, a 6-digit verification code has been sent.",
-                "cooldown_seconds": 60,
-            }
-        ),
-        200,
-    )
+    payload = {
+        "ok": True,
+        "channel": channel,
+        "identifier": target,
+        "message": "If this contact is eligible, a 6-digit verification code has been sent.",
+        "cooldown_seconds": 60,
+    }
+    if result.get("dev_code"):
+        payload["dev_code"] = result["dev_code"]
+        payload["message"] = (
+            f"Local dev mode (no email/SMS API key configured). Your code is: {result['dev_code']}"
+        )
+    return jsonify(payload), 200
 
 
 @auth_bp.post("/auth/otp/verify")

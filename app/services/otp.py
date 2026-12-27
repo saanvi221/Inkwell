@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import smtplib
@@ -70,8 +71,15 @@ def _store_delete(key: str) -> None:
     _MEMORY_STORE.pop(key, None)
 
 
-def _is_production_without_redis() -> bool:
+def _is_non_production() -> bool:
     if current_app.testing or current_app.debug:
+        return True
+    env_name = (os.environ.get("FLASK_ENV") or "").strip().lower()
+    return env_name in {"", "development", "dev", "local"}
+
+
+def _is_production_without_redis() -> bool:
+    if _is_non_production():
         return False
     return cache_service._get_redis() is None
 
@@ -185,8 +193,10 @@ def send_email_otp(recipient_email: str, code: str) -> tuple[bool, str]:
         except Exception:
             current_app.logger.warning("SMTP email delivery failed.")
 
-    if current_app.debug or current_app.testing:
-        current_app.logger.info("[DEV EMAIL OTP] to=%s code=%s", recipient_email, code)
+    if _is_non_production():
+        msg = f"[DEV EMAIL OTP] to={recipient_email} code={code}"
+        current_app.logger.info(msg)
+        print(msg, flush=True)
         return True, "dev-log"
 
     return False, "unconfigured"
@@ -201,8 +211,10 @@ def send_sms_otp(phone_e164: str, code: str) -> tuple[bool, str]:
         current_app.logger.info("SMS provider '%s' configured for %s.", provider, phone_e164[-4:])
         return False, "provider-adapter-pending"
 
-    if current_app.debug or current_app.testing:
-        current_app.logger.info("[DEV SMS OTP] to=%s code=%s", phone_e164, code)
+    if _is_non_production():
+        msg = f"[DEV SMS OTP] to={phone_e164} code={code}"
+        current_app.logger.info(msg)
+        print(msg, flush=True)
         return True, "dev-log"
 
     return False, "unconfigured"
@@ -256,7 +268,16 @@ def issue_otp(channel: str, identifier: str) -> dict:
             "error": "OTP delivery provider is not configured for this environment.",
         }
 
-    return {"ok": True, "cooldown": False, "sent": True, "provider": provider, "error": None}
+    result = {
+        "ok": True,
+        "cooldown": False,
+        "sent": True,
+        "provider": provider,
+        "error": None,
+    }
+    if provider == "dev-log" and _is_non_production():
+        result["dev_code"] = code
+    return result
 
 
 def verify_otp(channel: str, identifier: str, code: str) -> tuple[bool, str | None]:
