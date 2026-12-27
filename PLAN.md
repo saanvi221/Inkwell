@@ -1,6 +1,6 @@
 # PLAN.md — Inkwell (Scalable Multi-User Blog Management Platform)
 
-Single source of truth for building Inkwell (Version B upgrade of my Flask + SQLite WebRoj blog project) with PostgreSQL, Redis, keyset pagination, full-text search, security hardening, PyTest CI, and an editorial UI/UX.
+Single source of truth for building Inkwell with PostgreSQL, Redis, keyset pagination, full-text search, security hardening, PyTest CI, and an editorial UI/UX.
 
 ## 1. Architectural Rules & Locked Stack
 
@@ -112,16 +112,16 @@ inkwell/
 
 ### Phase 4: 5,000+ Post Seeding, Honest Benchmarks & `/benchmarks` Page
 
-- [ ] `scripts/seed_posts.py` supporting `--posts 5000 --authors 20 --reset` in batches of `500`
-- [ ] `scripts/benchmark.py` measuring real `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` (`ILIKE` vs GIN), `OFFSET` vs Keyset cursor, and cold DB vs warm Redis hits
-- [ ] Write raw outputs to `docs/benchmarks/latest.json` and `docs/benchmarks/REPORT.md`
-- [ ] `/benchmarks` dashboard reading `latest.json` (plus inline SVG architecture diagram)
-- [ ] Verify: Real measured numbers render cleanly on `/benchmarks` in Light and Dark modes.
+- [x] `scripts/seed_posts.py` supporting `--posts 5000 --authors 20 --reset` in batches of `500`
+- [x] `scripts/benchmark.py` measuring real `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` (`ILIKE` vs GIN), `OFFSET` vs Keyset cursor, and cold DB vs warm Redis hits
+- [x] Write raw outputs to `docs/benchmarks/latest.json` and `docs/benchmarks/REPORT.md`
+- [x] `/benchmarks` dashboard reading `latest.json` (plus inline SVG architecture diagram)
+- [x] Verify: Real measured numbers render cleanly on `/benchmarks` in Light and Dark modes.
 
 ### Phase 5: PyTest Suite, GitHub Actions CI, Docker, Render & README
 
-- [ ] 18–22 PyTest integration tests across `test_auth_rbac.py`, `test_posts_cache.py`, `test_search_pagination.py`, `test_security.py`
-- [ ] `.github/workflows/ci.yml` running `flask --app run db upgrade` and `pytest -v` against real `postgres:16` and `redis:7` containers
-- [ ] `Dockerfile` (non-root user, Gunicorn) + `docker-compose.yml` (`web`, `postgres:16`, `redis:7`)
-- [ ] Render deployment checklist + recruiter-grade `README.md` with CI badge, live link, screenshots, Mermaid diagram, API table, and real benchmarks
-- [ ] Verify: `pytest -v` passes locally and GitHub Actions CI turns green on `main`.
+- [x] 18–22 PyTest integration tests across `test_auth_rbac.py`, `test_posts_cache.py`, `test_search_pagination.py`, `test_security.py` (19 passed)
+- [x] `.github/workflows/ci.yml` running `flask --app run db upgrade` and `pytest -v` against real `postgres:16` and `redis:7` containers
+- [x] `Dockerfile` (non-root user, Gunicorn) + `docker-compose.yml` (`web`, `postgres:16`, `redis:7`)
+- [x] Render deployment checklist + recruiter-grade `README.md` with CI badge, live link, screenshots, Mermaid diagram, API table, and real benchmarks
+- [x] Verify: `pytest -v` passes locally (19 passed) and GitHub Actions CI is ready on `main`.

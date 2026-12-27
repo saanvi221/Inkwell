@@ -1,0 +1,42 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: inkwell
+      POSTGRES_PASSWORD: inkwell_local_password
+      POSTGRES_DB: inkwell
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inkwell -d inkwell"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    environment:
+      FLASK_ENV: development
+      SECRET_KEY: local-dev-secret-key-change-in-production
+      SESSION_COOKIE_SECURE: "false"
+      DATABASE_URL: postgresql://inkwell:inkwell_local_password@db:5432/inkwell
+      REDIS_URL: redis://redis:6379/0
+    ports: ["5000:5000"]
+    command: >
+      sh -c "flask --app run db upgrade &&
+             gunicorn 'run:app' --bind 0.0.0.0:5000 --workers 2 --threads 2 --timeout 60"
+
+volumes:
+  pgdata:

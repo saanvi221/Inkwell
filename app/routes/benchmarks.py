@@ -16,13 +16,29 @@ def index():
     if json_path.exists():
         try:
             report = json.loads(json_path.read_text(encoding="utf-8"))
-            raw_explain_json = json.dumps(
-                {
-                    "ilike_plan": report.get("search", {}).get("ilike_plan"),
-                    "gin_plan": report.get("search", {}).get("gin_plan"),
-                },
-                indent=2,
-            )
+            search_data = report.get("search") or {}
+            if isinstance(search_data.get("cases"), dict) and search_data["cases"]:
+                raw_payload = {
+                    "search_cases": {
+                        name: {
+                            "ilike_plan": case.get("ilike_plan"),
+                            "gin_plan": case.get("gin_plan"),
+                        }
+                        for name, case in search_data["cases"].items()
+                    },
+                    "pagination": {
+                        "offset_plan": (report.get("pagination") or {}).get("offset_plan"),
+                        "keyset_plan": (report.get("pagination") or {}).get("keyset_plan"),
+                    },
+                }
+            else:
+                raw_payload = {
+                    "ilike_plan": search_data.get("ilike_plan"),
+                    "gin_plan": search_data.get("gin_plan"),
+                    "offset_plan": (report.get("pagination") or {}).get("offset_plan"),
+                    "keyset_plan": (report.get("pagination") or {}).get("keyset_plan"),
+                }
+            raw_explain_json = json.dumps(raw_payload, indent=2)
         except Exception:
             report = None
 
@@ -108,7 +124,13 @@ def _build_benchmark_vm(report: dict | None) -> dict | None:
         cache_speedup = round(cold_ms / warm_ms, 2)
 
     return {
-        "measured_at": report.get("measured_at") or report.get("generated_at") or env.get("measured_at") or "",
+        "measured_at": (
+            report.get("measured_at")
+            or report.get("generated_at")
+            or env.get("generated_at_utc")
+            or env.get("measured_at")
+            or ""
+        ),
         "dialect": env.get("dialect") or env.get("db_dialect") or "unknown",
         "cache_backend": env.get("cache_backend") or cache.get("backend") or report.get("cache_backend") or "unknown",
         "published_posts": env.get("published_posts") or env.get("post_count") or report.get("published_posts") or 0,

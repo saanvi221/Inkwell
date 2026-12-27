@@ -15,7 +15,7 @@ def _ensure_secret_key() -> None:
     os.environ["SECRET_KEY"] = secrets.token_hex(32)
 
 
-def create_app(config_name: str | None = None) -> Flask:
+def create_app(config_name: str | None = None, test_config: dict | None = None) -> Flask:
     """Application factory for Inkwell."""
     load_dotenv()
 
@@ -31,6 +31,8 @@ def create_app(config_name: str | None = None) -> Flask:
 
     if config_name == "testing":
         app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
+    if test_config:
+        app.config.update(test_config)
 
     db.init_app(app)
     migrate.init_app(app, db)
