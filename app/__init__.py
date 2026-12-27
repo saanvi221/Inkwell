@@ -134,6 +134,17 @@ def create_app(config_name: str | None = None, test_config: dict | None = None) 
                 return jsonify({"error": default_title, "status": code}), code
             return render_template(template_name, error=error), code
 
+    from sqlalchemy.exc import OperationalError
+
+    @app.errorhandler(OperationalError)
+    def _handle_db_operational_error(error):
+        db.session.rollback()
+        if app.debug:
+            raise error
+        if request.path.startswith("/api/") or request.accept_mimetypes.best == "application/json":
+            return jsonify({"error": "Service temporarily unavailable", "status": 503}), 503
+        return render_template("errors/500.html", error=error), 503
+
     _register_error_handler(403, "errors/403.html", "Forbidden")
     _register_error_handler(404, "errors/404.html", "Not Found")
     _register_error_handler(429, "errors/429.html", "Too Many Requests")

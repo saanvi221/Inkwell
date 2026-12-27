@@ -29,25 +29,40 @@ def normalize_database_url(raw_url: str | None) -> str:
         return "postgresql+psycopg://" + url[len("postgres://") :]
     if url.startswith("postgresql://"):
         return "postgresql+psycopg://" + url[len("postgresql://") :]
+    if url.startswith("sqlite:///") and not url.startswith("sqlite:///:memory:"):
+        raw_path = url[len("sqlite:///") :]
+        p = Path(raw_path)
+        if not p.is_absolute():
+            p = (BASE_DIR / p).resolve()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        return f"sqlite:///{p.as_posix()}"
     return url
 
 
 def build_engine_options(db_uri: str) -> dict:
-    """Use connection pooling options on PostgreSQL only."""
+    """Configure pooler-safe keepalives and disable prepared statements on PostgreSQL only."""
     if db_uri.startswith("postgresql"):
         return {
             "pool_pre_ping": True,
+            "pool_recycle": 60,
             "pool_size": 5,
             "max_overflow": 5,
-            "pool_recycle": 300,
+            "connect_args": {
+                "prepare_threshold": None,
+                "connect_timeout": 10,
+                "keepalives": 1,
+                "keepalives_idle": 30,
+                "keepalives_interval": 10,
+                "keepalives_count": 5,
+            },
         }
-    return {"pool_pre_ping": True}
+    return {}
 
 
 class BaseConfig:
     SECRET_KEY = os.environ.get("SECRET_KEY") or "dev-insecure-fallback-change-me"
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
+    SQLALCHEMY_ENGINE_OPTIONS = {}
 
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
@@ -97,11 +112,15 @@ class BaseConfig:
             return {
                 "CACHE_TYPE": "RedisCache",
                 "CACHE_REDIS_URL": redis_url,
+                "CACHE_OPTIONS": {"socket_connect_timeout": 3, "socket_timeout": 3},
                 "RATELIMIT_STORAGE_URI": redis_url,
+                "RATELIMIT_STORAGE_OPTIONS": {"socket_connect_timeout": 3, "socket_timeout": 3},
             }
         return {
             "CACHE_TYPE": "SimpleCache",
+            "CACHE_OPTIONS": {},
             "RATELIMIT_STORAGE_URI": "memory://",
+            "RATELIMIT_STORAGE_OPTIONS": {},
         }
 
 
@@ -116,20 +135,24 @@ class DevelopmentConfig(BaseConfig):
     _cache_cfg = BaseConfig._build_cache_and_limiter()
     CACHE_TYPE = _cache_cfg["CACHE_TYPE"]
     CACHE_REDIS_URL = _cache_cfg.get("CACHE_REDIS_URL")
+    CACHE_OPTIONS = _cache_cfg.get("CACHE_OPTIONS", {})
     RATELIMIT_STORAGE_URI = _cache_cfg["RATELIMIT_STORAGE_URI"]
+    RATELIMIT_STORAGE_OPTIONS = _cache_cfg.get("RATELIMIT_STORAGE_OPTIONS", {})
 
 
 class TestingConfig(BaseConfig):
     TESTING = True
     DEBUG = False
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
-    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
+    SQLALCHEMY_ENGINE_OPTIONS = {}
     SESSION_COOKIE_SECURE = _parse_bool_env(
         "SESSION_COOKIE_SECURE", "COOKIE_SECURE", default=False
     )
     WTF_CSRF_ENABLED = True
     CACHE_TYPE = "SimpleCache"
+    CACHE_OPTIONS = {}
     RATELIMIT_STORAGE_URI = "memory://"
+    RATELIMIT_STORAGE_OPTIONS = {}
     SEND_FILE_MAX_AGE_DEFAULT = 0
 
 
@@ -145,7 +168,9 @@ class ProductionConfig(BaseConfig):
     _cache_cfg = BaseConfig._build_cache_and_limiter()
     CACHE_TYPE = _cache_cfg["CACHE_TYPE"]
     CACHE_REDIS_URL = _cache_cfg.get("CACHE_REDIS_URL")
+    CACHE_OPTIONS = _cache_cfg.get("CACHE_OPTIONS", {})
     RATELIMIT_STORAGE_URI = _cache_cfg["RATELIMIT_STORAGE_URI"]
+    RATELIMIT_STORAGE_OPTIONS = _cache_cfg.get("RATELIMIT_STORAGE_OPTIONS", {})
 
 
 config_by_name = {

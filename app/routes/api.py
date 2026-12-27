@@ -10,6 +10,7 @@ from app.services.auth_utils import (
     record_audit_log,
 )
 from app.services.cache import CacheService, cache_service
+from app.services.db_utils import run_with_db_retry
 from app.services.sanitizer import (
     calculate_reading_time_min,
     extract_excerpt,
@@ -85,12 +86,14 @@ def list_posts():
             return jsonify(cached), 200
 
     try:
-        payload = query_published_posts(
-            limit=limit,
-            cursor=cursor,
-            tag=tag,
-            q=q,
-            sort=sort,
+        payload = run_with_db_retry(
+            lambda: query_published_posts(
+                limit=limit,
+                cursor=cursor,
+                tag=tag,
+                q=q,
+                sort=sort,
+            )
         )
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400

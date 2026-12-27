@@ -11,6 +11,9 @@
 
       <form method="post" action="{{ url_for('auth.register') }}" class="auth-form" novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if errors.get('phone') %}
+          <div class="form-alert" role="alert">{{ errors['phone'] }}</div>
+        {% endif %}
 
         <div class="form-field">
           <label for="username" class="form-label">Username</label>

@@ -11,6 +11,7 @@ from app.services.auth_utils import (
     record_audit_log,
 )
 from app.services.cache import CacheService, cache_service
+from app.services.db_utils import run_with_db_retry
 from app.services.search import (
     DEFAULT_LIMIT,
     encode_cursor,
@@ -52,32 +53,36 @@ def index():
             bookmarked_ids=bookmarked_ids,
         )
 
-    stmt = (
-        select(Post)
-        .options(
-            joinedload(Post.author),
-            selectinload(Post.tags),
-            selectinload(Post.links),
+    def _load_feed():
+        stmt = (
+            select(Post)
+            .options(
+                joinedload(Post.author),
+                selectinload(Post.tags),
+                selectinload(Post.links),
+            )
+            .where(Post.status == "published", Post.published_at.is_not(None))
+            .order_by(desc(Post.published_at), desc(Post.id))
+            .limit(page_size + 1)
         )
-        .where(Post.status == "published", Post.published_at.is_not(None))
-        .order_by(desc(Post.published_at), desc(Post.id))
-        .limit(page_size + 1)
-    )
-    if active_tag:
-        stmt = stmt.where(Post.tags.any(Tag.slug == active_tag))
+        if active_tag:
+            stmt = stmt.where(Post.tags.any(Tag.slug == active_tag))
 
-    rows = list(db.session.scalars(stmt).unique().all())
+        rows = list(db.session.scalars(stmt).unique().all())
+        tags = [
+            {"name": t.name, "slug": t.slug}
+            for t in db.session.scalars(select(Tag).order_by(Tag.name.asc()).limit(16)).all()
+        ]
+        is_pg = db.session.get_bind().dialect.name == "postgresql"
+        return rows, tags, is_pg
+
+    rows, tags, is_pg = run_with_db_retry(_load_feed)
     has_more = len(rows) > page_size
     page_posts = rows[:page_size]
 
     next_cursor = None
     if has_more and page_posts and page_posts[-1].published_at is not None:
         next_cursor = encode_cursor(page_posts[-1].published_at, page_posts[-1].id)
-
-    tags = [
-        {"name": t.name, "slug": t.slug}
-        for t in db.session.scalars(select(Tag).order_by(Tag.name.asc()).limit(16)).all()
-    ]
 
     featured_post_obj = None
     grid_post_objs = page_posts
@@ -89,7 +94,6 @@ def index():
     grid_posts = [serialize_post_summary(p) for p in grid_post_objs]
 
     g.cache_status = "MISS"
-    is_pg = db.session.get_bind().dialect.name == "postgresql"
     g.query_mode = "KEYSET-INDEX" if is_pg else "SQLITE-KEYSET"
 
     cache_service.set_json(
@@ -145,15 +149,18 @@ def post_detail(slug: str):
             can_manage=can_manage,
         )
 
-    post_obj = db.session.scalar(
-        select(Post)
-        .options(
-            joinedload(Post.author),
-            selectinload(Post.tags),
-            selectinload(Post.links),
+    def _load_post():
+        return db.session.scalar(
+            select(Post)
+            .options(
+                joinedload(Post.author),
+                selectinload(Post.tags),
+                selectinload(Post.links),
+            )
+            .where(Post.slug == slug, Post.status == "published")
         )
-        .where(Post.slug == slug, Post.status == "published")
-    )
+
+    post_obj = run_with_db_retry(_load_post)
     if post_obj is None:
         abort(404)
 

@@ -80,21 +80,30 @@ def register():
         if len(password) < 10:
             errors["password"] = "Password must be at least 10 characters."
 
+        raw_phone = (request.form.get("phone") or "").strip()
+        phone_e164 = None
+        if raw_phone:
+            try:
+                phone_e164 = validate_phone_e164(raw_phone)
+            except ValueError as exc:
+                errors["phone"] = str(exc)
+
         if not errors:
-            existing = db.session.scalar(
-                select(User).where(
-                    or_(
-                        User.username == username,
-                        User.email == normalized_email,
-                        User.email_canonical == canonical_email,
-                    )
-                )
-            )
+            dup_filters = [
+                User.username == username,
+                User.email == normalized_email,
+                User.email_canonical == canonical_email,
+            ]
+            if phone_e164:
+                dup_filters.append(User.phone_e164 == phone_e164)
+            existing = db.session.scalar(select(User).where(or_(*dup_filters)))
             if existing is not None:
                 if existing.username == username:
                     errors["username"] = "That username is already taken."
                 if existing.email == normalized_email or existing.email_canonical == canonical_email:
                     errors["email"] = "An account with that email already exists."
+                if phone_e164 and existing.phone_e164 == phone_e164:
+                    errors["phone"] = "An account with that phone number already exists."
 
         if not errors:
             # Always force default role 'user'; never trust client role input.
@@ -103,6 +112,7 @@ def register():
                 display_name=display_name,
                 email=normalized_email,
                 email_canonical=canonical_email,
+                phone_e164=phone_e164,
                 role="user",
                 is_active=True,
             )
