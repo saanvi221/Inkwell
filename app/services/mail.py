@@ -28,12 +28,13 @@ def _render_otp_email(
 def send_via_gmail_smtp(
     recipient_email: str, subject: str, text_body: str, html_body: str
 ) -> tuple[bool, str]:
-    """Send an email using Gmail SMTP over SSL (port 465) with a Google App Password."""
-    smtp_host = current_app.config.get("SMTP_HOST") or "smtp.gmail.com"
+    """Send an email using Gmail SMTP (SSL 465 or STARTTLS 587) with a Google App Password."""
+    smtp_host = (current_app.config.get("SMTP_HOST") or "smtp.gmail.com").strip()
     smtp_port = int(current_app.config.get("SMTP_PORT") or 465)
-    smtp_user = current_app.config.get("SMTP_USER") or ""
-    smtp_password = current_app.config.get("SMTP_PASSWORD") or ""
-    mail_from = current_app.config.get("MAIL_FROM") or smtp_user
+    smtp_user = (current_app.config.get("SMTP_USER") or "").strip()
+    # Google displays App Passwords in 4-char groups with spaces; strip whitespace safely.
+    smtp_password = "".join((current_app.config.get("SMTP_PASSWORD") or "").split())
+    mail_from = (current_app.config.get("MAIL_FROM") or smtp_user).strip()
 
     if not smtp_host or not smtp_user or not smtp_password:
         return False, "smtp-unconfigured"
@@ -47,10 +48,22 @@ def send_via_gmail_smtp(
 
     try:
         ctx = ssl.create_default_context()
-        with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=10, context=ctx) as server:
-            server.login(smtp_user, smtp_password)
-            server.send_message(msg)
+        if smtp_port == 587:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
+                server.ehlo()
+                server.starttls(context=ctx)
+                server.ehlo()
+                server.login(smtp_user, smtp_password)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=10, context=ctx) as server:
+                server.ehlo()
+                server.login(smtp_user, smtp_password)
+                server.send_message(msg)
         return True, "gmail-smtp"
+    except smtplib.SMTPAuthenticationError:
+        current_app.logger.warning("Gmail SMTP authentication failed; verify SMTP_USER and App Password.")
+        return False, "smtp-auth-error"
     except (smtplib.SMTPException, OSError):
         current_app.logger.warning("Gmail SMTP delivery failed.")
         return False, "smtp-error"
