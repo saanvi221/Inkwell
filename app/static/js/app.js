@@ -825,6 +825,135 @@
     });
   }
 
+  function initDualOtpVerify() {
+    const cards = document.querySelectorAll("[data-verify-card]");
+    if (cards.length === 0) return;
+
+    cards.forEach((card) => {
+      const channel = card.getAttribute("data-verify-card");
+      const input = card.querySelector("[data-verify-input]");
+      const submitBtn = card.querySelector("[data-verify-submit]");
+      const resendBtn = card.querySelector("[data-verify-resend]");
+      const errBox = card.querySelector("[data-verify-error]");
+      const noticeBox = card.querySelector("[data-verify-notice]");
+      const badge = card.querySelector("[data-verify-badge]");
+      const controls = card.querySelector("[data-verify-controls]");
+      let timer = null;
+
+      function showErr(msg) {
+        if (noticeBox) noticeBox.hidden = true;
+        if (errBox) {
+          errBox.textContent = msg;
+          errBox.hidden = false;
+        }
+      }
+
+      function showNotice(msg) {
+        if (errBox) errBox.hidden = true;
+        if (noticeBox) {
+          noticeBox.textContent = msg;
+          noticeBox.hidden = false;
+        }
+      }
+
+      function startCountdown(secs) {
+        if (!resendBtn) return;
+        let left = Math.max(0, Number(secs) || 0);
+        window.clearInterval(timer);
+        if (left <= 0) {
+          resendBtn.disabled = false;
+          resendBtn.textContent = channel === "email" ? "Resend Email OTP" : "Resend Phone OTP";
+          return;
+        }
+        resendBtn.disabled = true;
+        resendBtn.textContent = `Resend in ${left}s`;
+        timer = window.setInterval(() => {
+          left -= 1;
+          if (left <= 0) {
+            window.clearInterval(timer);
+            resendBtn.disabled = false;
+            resendBtn.textContent = channel === "email" ? "Resend Email OTP" : "Resend Phone OTP";
+          } else {
+            resendBtn.textContent = `Resend in ${left}s`;
+          }
+        }, 1000);
+      }
+
+      const initialCd = Number(card.getAttribute("data-cooldown") || "0");
+      if (initialCd > 0) startCountdown(initialCd);
+
+      if (submitBtn && input) {
+        submitBtn.addEventListener("click", async () => {
+          const code = (input.value || "").trim();
+          if (!/^\d{6}$/.test(code)) {
+            showErr("Please enter the 6-digit verification code.");
+            return;
+          }
+          const origLabel = submitBtn.textContent;
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Verifying...";
+          try {
+            const res = await apiFetch(`/register/verify/${channel}`, {
+              method: "POST",
+              body: JSON.stringify({ code }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              showErr(data.error || "Verification failed.");
+              return;
+            }
+            card.classList.add("is-verified");
+            if (badge) badge.hidden = false;
+            if (controls) controls.hidden = true;
+            if (errBox) errBox.hidden = true;
+            if (noticeBox) {
+              noticeBox.textContent = channel === "email" ? "Email verified." : "Mobile number verified.";
+              noticeBox.hidden = false;
+            }
+            if (data.complete && data.redirect) {
+              toast("Account verified! Signing you in...", "success");
+              window.setTimeout(() => { window.location.href = data.redirect; }, 450);
+            }
+          } catch (e) {
+            showErr("Network error. Please try again.");
+          } finally {
+            submitBtn.disabled = false;
+            submitBtn.textContent = origLabel;
+          }
+        });
+      }
+
+      if (resendBtn) {
+        resendBtn.addEventListener("click", async () => {
+          resendBtn.disabled = true;
+          resendBtn.textContent = "Sending...";
+          try {
+            const res = await apiFetch("/register/resend", {
+              method: "POST",
+              body: JSON.stringify({ channel }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              showErr(data.error || "Could not resend verification code.");
+              startCountdown(data.retry_after || 0);
+              return;
+            }
+            if (data.dev_code) {
+              showNotice(`Dev mock code: ${data.dev_code}`);
+              if (input) input.value = data.dev_code;
+            } else {
+              showNotice("A fresh verification code has been sent.");
+            }
+            startCountdown(data.cooldown_seconds || 60);
+          } catch (e) {
+            showErr("Network error. Please try again.");
+            startCountdown(0);
+          }
+        });
+      }
+    });
+  }
+
   window.Inkwell = { toast, apiFetch, getCsrfToken };
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -838,6 +967,7 @@
     initBookmarks();
     initPasswordControls();
     initAuthTabsAndOtp();
+    initDualOtpVerify();
     initLoadMore();
     initCommandPalette(drawerApi);
     initAdminDeleteModal();

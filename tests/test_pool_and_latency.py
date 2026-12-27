@@ -26,14 +26,17 @@ def test_postgres_engine_options_hardened_and_sqlite_empty():
 
 
 def test_register_skips_dns_mx_lookup_by_default(client, app):
-    with patch("app.services.otp.validate_email", wraps=__import__("email_validator").validate_email) as spy:
+    with patch("app.services.otp.validate_email", wraps=__import__("email_validator").validate_email) as spy, patch(
+        "app.routes.auth.send_email_otp", return_value=(True, "gmail-smtp")
+    ), patch("app.routes.auth.send_sms_otp", return_value=(True, "msg91")):
         resp = client.post(
             "/register",
             data={
-                "username": "fast_user",
                 "display_name": "Fast User",
                 "email": "fast.user@example.com",
+                "phone": "+919876543211",
                 "password": "StrongPassword!123",
+                "confirm_password": "StrongPassword!123",
             },
             follow_redirects=False,
         )
@@ -70,18 +73,16 @@ def test_register_checks_duplicate_email_username_phone_in_single_select(client,
             resp = client.post(
                 "/register",
                 data={
-                    "username": "existing_one",
                     "display_name": "Dup User",
                     "email": "existing@example.com",
                     "phone": "+919876543210",
                     "password": "StrongPassword!123",
+                    "confirm_password": "StrongPassword!123",
                 },
                 follow_redirects=True,
             )
             assert resp.status_code == 200
-            assert b"already taken" in resp.data
-            assert b"email already exists" in resp.data
-            assert b"phone number already exists" in resp.data
+            assert b"Unable to start registration" in resp.data
             assert select_count == 1
         finally:
             event.remove(db.engine, "before_cursor_execute", count_selects)

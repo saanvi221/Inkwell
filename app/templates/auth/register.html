@@ -5,44 +5,26 @@
 {% block content %}
   <section class="auth-shell">
     <div class="auth-card">
-      <div class="hero__eyebrow">Join Inkwell</div>
+      <div class="hero__eyebrow">Dual OTP Registration</div>
       <h1 class="auth-title">Create your account</h1>
-      <p class="auth-subtitle">Write immediately, attach photos and live references, and save your reading list.</p>
+      <p class="auth-subtitle">We'll verify both your email address and Indian mobile number (+91) before activating your account.</p>
+
+      {% if errors.get('general') %}
+        <div class="form-alert" role="alert">{{ errors['general'] }}</div>
+      {% endif %}
 
       <form method="post" action="{{ url_for('auth.register') }}" class="auth-form" novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        {% if errors.get('phone') %}
-          <div class="form-alert" role="alert">{{ errors['phone'] }}</div>
-        {% endif %}
 
         <div class="form-field">
-          <label for="username" class="form-label">Username</label>
-          <input
-            type="text"
-            id="username"
-            name="username"
-            class="form-input {% if errors.get('username') %}is-invalid{% endif %}"
-            value="{{ form_data.username }}"
-            placeholder="ada_lovelace"
-            autocomplete="username"
-            required
-          >
-          {% if errors.get('username') %}
-            <p class="field-error">{{ errors['username'] }}</p>
-          {% else %}
-            <p class="field-hint">3–32 characters: letters, numbers, underscores, or hyphens.</p>
-          {% endif %}
-        </div>
-
-        <div class="form-field">
-          <label for="display_name" class="form-label">Display name</label>
+          <label for="display_name" class="form-label">Full name</label>
           <input
             type="text"
             id="display_name"
             name="display_name"
             class="form-input {% if errors.get('display_name') %}is-invalid{% endif %}"
             value="{{ form_data.display_name }}"
-            placeholder="Ada Lovelace"
+            placeholder="Aarav Sharma"
             autocomplete="name"
             required
           >
@@ -59,12 +41,31 @@
             name="email"
             class="form-input {% if errors.get('email') %}is-invalid{% endif %}"
             value="{{ form_data.email }}"
-            placeholder="ada@example.com"
+            placeholder="you@gmail.com"
             autocomplete="email"
             required
           >
           {% if errors.get('email') %}
             <p class="field-error">{{ errors['email'] }}</p>
+          {% endif %}
+        </div>
+
+        <div class="form-field">
+          <label for="phone" class="form-label">Indian mobile number</label>
+          <input
+            type="tel"
+            id="phone"
+            name="phone"
+            class="form-input {% if errors.get('phone') %}is-invalid{% endif %}"
+            value="{{ form_data.phone }}"
+            placeholder="+919876543210"
+            autocomplete="tel"
+            required
+          >
+          {% if errors.get('phone') %}
+            <p class="field-error">{{ errors['phone'] }}</p>
+          {% else %}
+            <p class="field-hint">Format: +91XXXXXXXXXX (10-digit Indian mobile number).</p>
           {% endif %}
         </div>
 
@@ -91,12 +92,30 @@
           {% endif %}
         </div>
 
-        <button type="submit" class="btn btn-primary btn-full">Create account</button>
+        <div class="form-field">
+          <label for="confirm_password" class="form-label">Confirm password</label>
+          <div class="password-wrap">
+            <input
+              type="password"
+              id="confirm_password"
+              name="confirm_password"
+              class="form-input {% if errors.get('confirm_password') %}is-invalid{% endif %}"
+              autocomplete="new-password"
+              minlength="10"
+              required
+            >
+            <button type="button" class="password-toggle" data-toggle-password="confirm_password" aria-label="Show password" aria-pressed="false">Show</button>
+          </div>
+          {% if errors.get('confirm_password') %}
+            <p class="field-error">{{ errors['confirm_password'] }}</p>
+          {% endif %}
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-full">Send verification codes</button>
       </form>
 
       <p class="auth-footer">
-        Prefer passwordless sign-in? <a href="{{ url_for('auth.login', tab='email') }}" class="auth-link">Use Email OTP</a>
-        or <a href="{{ url_for('auth.login', tab='phone') }}" class="auth-link">Phone OTP</a>.
+        Already have an account? <a href="{{ url_for('auth.login') }}" class="auth-link">Sign in</a>
       </p>
     </div>
   </section>

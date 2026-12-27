@@ -246,6 +246,57 @@ class Bookmark(db.Model):
         return f"<Bookmark user={self.user_id} post={self.post_id}>"
 
 
+class PendingRegistration(db.Model):
+    """Temporary unverified registration awaiting dual email + Indian mobile OTP verification."""
+
+    __tablename__ = "pending_registrations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token: Mapped[str] = mapped_column(String(96), unique=True, nullable=False, index=True)
+    display_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    username: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    email_canonical: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    phone_e164: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+
+    email_otp_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    email_otp_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    email_otp_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    email_last_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    email_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    phone_otp_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    phone_otp_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    phone_otp_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    phone_last_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    phone_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=db.func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+    def __repr__(self) -> str:
+        return f"<PendingRegistration {self.username} email_ok={bool(self.email_verified_at)} phone_ok={bool(self.phone_verified_at)}>"
+
+
 class AuditLog(db.Model):
     """Immutable audit trail for auth, moderation, security, and role changes."""
 

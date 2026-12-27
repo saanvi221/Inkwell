@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+
+{% block title %}Verify Your Account — Inkwell{% endblock %}
+
+{% block content %}
+  <section class="verify-shell">
+    <div class="verify-header">
+      <div class="hero__eyebrow">Two-Step Verification</div>
+      <h1 class="auth-title">Verify email &amp; mobile</h1>
+      <p class="auth-subtitle">Your Inkwell account activates only after both verification codes are confirmed. Codes expire in 5 minutes.</p>
+    </div>
+
+    <div class="verify-grid">
+      <!-- Email OTP Card -->
+      <article class="verify-card {% if email_verified %}is-verified{% endif %}" data-verify-card="email" data-cooldown="{{ email_cooldown }}">
+        <div class="verify-card__head">
+          <div>
+            <h2 class="verify-card__title">Email OTP</h2>
+            <p class="verify-card__dest mono">{{ masked_email }}</p>
+          </div>
+          <span class="verified-badge" data-verify-badge {% if not email_verified %}hidden{% endif %}>✓ Verified</span>
+        </div>
+
+        <div class="form-alert" data-verify-error {% if not email_status.startswith('failed:') %}hidden{% endif %} role="alert">
+          {% if email_status.startswith('failed:') %}
+            Email delivery could not be completed. Click Resend OTP to retry.
+          {% endif %}
+        </div>
+        <div class="form-notice" data-verify-notice {% if not dev_email_code %}hidden{% endif %} role="status">
+          {% if dev_email_code %}
+            Dev mock code (no SMTP/Resend key set): <strong class="mono">{{ dev_email_code }}</strong>
+          {% endif %}
+        </div>
+
+        <div class="auth-form" data-verify-controls {% if email_verified %}hidden{% endif %}>
+          <div class="form-field">
+            <label for="verify-email-code" class="form-label">6-digit email code</label>
+            <input
+              type="text"
+              id="verify-email-code"
+              class="form-input otp-input"
+              data-verify-input
+              inputmode="numeric"
+              maxlength="6"
+              pattern="[0-9]{6}"
+              autocomplete="one-time-code"
+              placeholder="000000"
+              value="{{ dev_email_code or '' }}"
+            >
+          </div>
+          <button type="button" class="btn btn-primary btn-full" data-verify-submit>Verify Email</button>
+          <button type="button" class="btn btn-secondary btn-full" data-verify-resend>Resend Email OTP</button>
+        </div>
+      </article>
+
+      <!-- Indian Mobile OTP Card -->
+      <article class="verify-card {% if phone_verified %}is-verified{% endif %}" data-verify-card="phone" data-cooldown="{{ phone_cooldown }}">
+        <div class="verify-card__head">
+          <div>
+            <h2 class="verify-card__title">Mobile OTP (India)</h2>
+            <p class="verify-card__dest mono">{{ masked_phone }}</p>
+          </div>
+          <span class="verified-badge" data-verify-badge {% if not phone_verified %}hidden{% endif %}>✓ Verified</span>
+        </div>
+
+        <div class="form-alert" data-verify-error {% if not phone_status.startswith('failed:') %}hidden{% endif %} role="alert">
+          {% if phone_status.startswith('failed:') %}
+            SMS delivery failed or MSG91 DLT credentials are not configured yet. Click Resend OTP to retry.
+          {% endif %}
+        </div>
+        <div class="form-notice" data-verify-notice {% if not dev_phone_code %}hidden{% endif %} role="status">
+          {% if dev_phone_code %}
+            Dev mock code (MSG91 not configured): <strong class="mono">{{ dev_phone_code }}</strong>
+          {% endif %}
+        </div>
+
+        <div class="auth-form" data-verify-controls {% if phone_verified %}hidden{% endif %}>
+          <div class="form-field">
+            <label for="verify-phone-code" class="form-label">6-digit mobile code</label>
+            <input
+              type="text"
+              id="verify-phone-code"
+              class="form-input otp-input"
+              data-verify-input
+              inputmode="numeric"
+              maxlength="6"
+              pattern="[0-9]{6}"
+              autocomplete="one-time-code"
+              placeholder="000000"
+              value="{{ dev_phone_code or '' }}"
+            >
+          </div>
+          <button type="button" class="btn btn-primary btn-full" data-verify-submit>Verify Phone</button>
+          <button type="button" class="btn btn-secondary btn-full" data-verify-resend>Resend Phone OTP</button>
+        </div>
+      </article>
+    </div>
+
+    <p class="auth-footer">
+      Wrong email or phone number? <a href="{{ url_for('auth.register') }}" class="auth-link">Start over</a>
+    </p>
+  </section>
+{% endblock %}

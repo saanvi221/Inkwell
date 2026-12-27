@@ -81,19 +81,25 @@ class BaseConfig:
     # Auth / OTP policy
     ALLOW_ONLY_GMAIL = _parse_bool_env("ALLOW_ONLY_GMAIL", default=False)
     CHECK_EMAIL_DELIVERABILITY = _parse_bool_env("CHECK_EMAIL_DELIVERABILITY", default=False)
+    OTP_EXPIRY_SECONDS = int((os.environ.get("OTP_EXPIRY_SECONDS") or "300").strip() or "300")
+    OTP_RESEND_COOLDOWN = int((os.environ.get("OTP_RESEND_COOLDOWN") or "60").strip() or "60")
+    OTP_MAX_ATTEMPTS = int((os.environ.get("OTP_MAX_ATTEMPTS") or "5").strip() or "5")
 
-    # Optional external email adapters
+    # Configurable email delivery (gmail | resend | mock)
+    MAIL_PROVIDER = (os.environ.get("MAIL_PROVIDER") or "gmail").strip().lower()
     RESEND_API_KEY = (os.environ.get("RESEND_API_KEY") or "").strip()
     MAIL_FROM = (os.environ.get("MAIL_FROM") or "").strip()
-    SMTP_HOST = (os.environ.get("SMTP_HOST") or "").strip()
+    SMTP_HOST = (os.environ.get("SMTP_HOST") or "smtp.gmail.com").strip()
     SMTP_PORT = int((os.environ.get("SMTP_PORT") or "465").strip() or "465")
     SMTP_USER = (os.environ.get("SMTP_USER") or "").strip()
     SMTP_PASSWORD = (os.environ.get("SMTP_PASSWORD") or "").strip()
 
-    # Optional SMS OTP adapters
-    SMS_PROVIDER = (os.environ.get("SMS_PROVIDER") or "").strip().lower()
-    SMS_API_KEY = (os.environ.get("SMS_API_KEY") or "").strip()
-    SMS_SENDER_ID = (os.environ.get("SMS_SENDER_ID") or "").strip()
+    # Configurable Indian SMS OTP provider (MSG91 DLT-compliant)
+    SMS_PROVIDER = (os.environ.get("SMS_PROVIDER") or "msg91").strip().lower()
+    MSG91_AUTH_KEY = (os.environ.get("MSG91_AUTH_KEY") or "").strip()
+    MSG91_TEMPLATE_ID = (os.environ.get("MSG91_TEMPLATE_ID") or "").strip()
+    MSG91_SENDER_ID = (os.environ.get("MSG91_SENDER_ID") or "").strip()
+    MSG91_ENTITY_ID = (os.environ.get("MSG91_ENTITY_ID") or "").strip()
 
     # Optional Cloudinary storage adapter
     CLOUDINARY_URL = (os.environ.get("CLOUDINARY_URL") or "").strip()

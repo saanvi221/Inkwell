@@ -16,6 +16,7 @@ from app.models import (  # noqa: E402
     AuditLog,
     Bookmark,
     MediaAsset,
+    PendingRegistration,
     Post,
     PostLink,
     PostTag,
@@ -73,7 +74,7 @@ def app(tmp_path):
         if test_db_url:
             db.create_all()
             ensure_postgres_fts_index(db.engine)
-            for model in (Bookmark, PostLink, MediaAsset, PostTag, Post, Tag, AuditLog, User):
+            for model in (Bookmark, PostLink, MediaAsset, PostTag, Post, Tag, AuditLog, PendingRegistration, User):
                 db.session.query(model).delete()
             db.session.commit()
         else:
@@ -85,7 +86,7 @@ def app(tmp_path):
 
         db.session.remove()
         if test_db_url:
-            for model in (Bookmark, PostLink, MediaAsset, PostTag, Post, Tag, AuditLog, User):
+            for model in (Bookmark, PostLink, MediaAsset, PostTag, Post, Tag, AuditLog, PendingRegistration, User):
                 db.session.query(model).delete()
             db.session.commit()
         else:

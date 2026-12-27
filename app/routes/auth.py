@@ -1,26 +1,41 @@
 import re
 import secrets
+from datetime import timedelta
 from urllib.parse import urlparse
 
 from flask import Blueprint, flash, g, jsonify, redirect, render_template, request, session, url_for
 from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db, limiter
-from app.models import User, utcnow
+from app.models import PendingRegistration, User, utcnow
 from app.services.auth_utils import get_client_ip, get_current_user, login_required, record_audit_log
 from app.services.otp import (
+    OTP_CODE_RE,
+    _is_non_production,
     canonicalize_email,
     clear_password_failures,
+    generate_otp_code,
+    hash_otp,
     is_password_locked,
     issue_otp,
+    otp_cooldown_seconds,
+    otp_max_attempts,
+    otp_ttl_seconds,
     record_password_failure,
+    send_email_otp,
+    send_sms_otp,
+    validate_indian_phone_e164,
     validate_phone_e164,
     verify_otp,
+    verify_otp_hash,
 )
 
 auth_bp = Blueprint("auth", __name__)
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9_-]{3,32}$")
+PENDING_SESSION_KEY = "pending_reg_token"
+PENDING_TTL_MINUTES = 30
 
 
 def _is_safe_next_url(target: str | None) -> bool:
@@ -45,6 +60,93 @@ def _start_user_session(user: User) -> None:
     g.current_user = user
 
 
+def _mask_email(email: str) -> str:
+    if "@" not in email:
+        return email
+    local, domain = email.split("@", 1)
+    if len(local) <= 2:
+        return f"{local[:1]}***@{domain}"
+    return f"{local[:2]}***@{domain}"
+
+
+def _mask_phone(phone_e164: str) -> str:
+    if len(phone_e164) < 6:
+        return phone_e164
+    return f"{phone_e164[:3]}******{phone_e164[-4:]}"
+
+
+def _ensure_utc(dt):
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        from datetime import timezone
+
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _get_active_pending() -> PendingRegistration | None:
+    token = session.get(PENDING_SESSION_KEY)
+    if not token:
+        return None
+    pending = db.session.scalar(
+        select(PendingRegistration).where(PendingRegistration.token == token)
+    )
+    if pending is None:
+        session.pop(PENDING_SESSION_KEY, None)
+        return None
+    if _ensure_utc(pending.expires_at) <= utcnow():
+        db.session.delete(pending)
+        db.session.commit()
+        session.pop(PENDING_SESSION_KEY, None)
+        return None
+    return pending
+
+
+def _remaining_cooldown(last_sent_at) -> int:
+    if last_sent_at is None:
+        return 0
+    elapsed = (utcnow() - _ensure_utc(last_sent_at)).total_seconds()
+    return max(0, int(round(otp_cooldown_seconds() - elapsed)))
+
+
+def _activate_pending_if_both_verified(pending: PendingRegistration) -> tuple[User | None, str | None]:
+    """Atomically activate User ONLY when both email and phone OTPs are verified."""
+    if not pending.email_verified_at or not pending.phone_verified_at:
+        return None, None
+
+    user = User(
+        username=_generate_unique_username(pending.username),
+        display_name=pending.display_name,
+        email=pending.email,
+        email_canonical=pending.email_canonical,
+        email_verified_at=pending.email_verified_at,
+        phone_e164=pending.phone_e164,
+        phone_verified_at=pending.phone_verified_at,
+        password_hash=pending.password_hash,
+        role="user",
+        is_active=True,
+    )
+    try:
+        db.session.add(user)
+        db.session.flush()
+        db.session.delete(pending)
+        record_audit_log(
+            action="user.register_dual_otp",
+            target_type="user",
+            target_id=user.id,
+            details=f"Activated dual-OTP verified user @{user.username}",
+            actor_id=user.id,
+        )
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return None, "An account with this email or mobile number already exists. Please sign in."
+
+    _start_user_session(user)
+    return user, None
+
+
 @auth_bp.route("/register", methods=["GET", "POST"])
 @limiter.limit("5 per minute", methods=["POST"])
 def register():
@@ -52,23 +154,24 @@ def register():
         return redirect(url_for("posts.index"))
 
     errors: dict[str, str] = {}
-    form_data = {"username": "", "display_name": "", "email": ""}
+    form_data = {"display_name": "", "email": "", "phone": ""}
 
     if request.method == "POST":
-        username = (request.form.get("username") or "").strip()
         display_name = (request.form.get("display_name") or "").strip()
         raw_email = (request.form.get("email") or "").strip()
+        raw_phone = (request.form.get("phone") or "").strip()
         password = request.form.get("password") or ""
+        confirm_password = request.form.get("confirm_password") or ""
+        raw_username = (request.form.get("username") or "").strip()
+
         form_data = {
-            "username": username,
             "display_name": display_name,
             "email": raw_email,
+            "phone": raw_phone,
         }
 
-        if not USERNAME_RE.match(username):
-            errors["username"] = "Username must be 3–32 characters (letters, numbers, _ or -)."
         if len(display_name) < 2 or len(display_name) > 100:
-            errors["display_name"] = "Display name must be between 2 and 100 characters."
+            errors["display_name"] = "Full name must be between 2 and 100 characters."
 
         normalized_email = ""
         canonical_email = ""
@@ -77,62 +180,303 @@ def register():
         except ValueError as exc:
             errors["email"] = str(exc)
 
+        phone_e164 = ""
+        try:
+            phone_e164 = validate_indian_phone_e164(raw_phone)
+        except ValueError as exc:
+            errors["phone"] = str(exc)
+
         if len(password) < 10:
             errors["password"] = "Password must be at least 10 characters."
+        elif password != confirm_password:
+            errors["confirm_password"] = "Passwords do not match."
 
-        raw_phone = (request.form.get("phone") or "").strip()
-        phone_e164 = None
-        if raw_phone:
-            try:
-                phone_e164 = validate_phone_e164(raw_phone)
-            except ValueError as exc:
-                errors["phone"] = str(exc)
+        if raw_username and not USERNAME_RE.match(raw_username):
+            errors["display_name"] = "Username must be 3–32 characters (letters, numbers, _ or -)."
 
         if not errors:
-            dup_filters = [
-                User.username == username,
-                User.email == normalized_email,
-                User.email_canonical == canonical_email,
-            ]
-            if phone_e164:
-                dup_filters.append(User.phone_e164 == phone_e164)
-            existing = db.session.scalar(select(User).where(or_(*dup_filters)))
+            now = utcnow()
+            # Clean up expired abandoned pending registrations
+            db.session.query(PendingRegistration).filter(
+                PendingRegistration.expires_at < now
+            ).delete(synchronize_session=False)
+
+            existing = db.session.scalar(
+                select(User.id).where(
+                    or_(
+                        User.email == normalized_email,
+                        User.email_canonical == canonical_email,
+                        User.phone_e164 == phone_e164,
+                    )
+                )
+            )
             if existing is not None:
-                if existing.username == username:
-                    errors["username"] = "That username is already taken."
-                if existing.email == normalized_email or existing.email_canonical == canonical_email:
-                    errors["email"] = "An account with that email already exists."
-                if phone_e164 and existing.phone_e164 == phone_e164:
-                    errors["phone"] = "An account with that phone number already exists."
+                # Generic anti-enumeration message
+                errors["general"] = (
+                    "Unable to start registration with these details. If you already have an account, please sign in."
+                )
 
         if not errors:
-            # Always force default role 'user'; never trust client role input.
-            user = User(
-                username=username,
+            now = utcnow()
+            ttl = timedelta(seconds=otp_ttl_seconds())
+            base_username = raw_username or normalized_email.split("@", 1)[0]
+
+            # Replace any prior abandoned pending registration for same email/phone
+            db.session.query(PendingRegistration).filter(
+                or_(
+                    PendingRegistration.email_canonical == canonical_email,
+                    PendingRegistration.phone_e164 == phone_e164,
+                )
+            ).delete(synchronize_session=False)
+
+            temp_user = User()
+            temp_user.set_password(password)
+
+            email_code = generate_otp_code()
+            phone_code = generate_otp_code()
+
+            pending = PendingRegistration(
+                token=secrets.token_urlsafe(32),
                 display_name=display_name,
+                username=base_username[:60] or "member",
                 email=normalized_email,
                 email_canonical=canonical_email,
                 phone_e164=phone_e164,
-                role="user",
-                is_active=True,
+                password_hash=temp_user.password_hash,
+                email_otp_hash=hash_otp("email", canonical_email, email_code),
+                email_otp_expires_at=now + ttl,
+                email_otp_attempts=0,
+                email_last_sent_at=now,
+                phone_otp_hash=hash_otp("phone", phone_e164, phone_code),
+                phone_otp_expires_at=now + ttl,
+                phone_otp_attempts=0,
+                phone_last_sent_at=now,
+                expires_at=now + timedelta(minutes=PENDING_TTL_MINUTES),
             )
-            user.set_password(password)
-            db.session.add(user)
-            db.session.flush()
-            record_audit_log(
-                action="user.register",
-                target_type="user",
-                target_id=user.id,
-                details=f"Registered user account {user.username}",
-                actor_id=user.id,
-            )
+            db.session.add(pending)
             db.session.commit()
 
-            _start_user_session(user)
-            flash(f"Welcome to Inkwell, {user.display_name}.", "success")
-            return redirect(url_for("posts.index"))
+            email_ok, email_provider = send_email_otp(
+                normalized_email, email_code, display_name=display_name
+            )
+            sms_ok, sms_provider = send_sms_otp(phone_e164, phone_code)
+
+            session[PENDING_SESSION_KEY] = pending.token
+            session["reg_email_status"] = "sent" if email_ok else f"failed:{email_provider}"
+            session["reg_phone_status"] = "sent" if sms_ok else f"failed:{sms_provider}"
+            session["reg_email_provider"] = email_provider
+            session["reg_phone_provider"] = sms_provider
+
+            if _is_non_production():
+                if email_provider == "dev-mock":
+                    session["reg_dev_email_code"] = email_code
+                else:
+                    session.pop("reg_dev_email_code", None)
+                if sms_provider == "dev-mock":
+                    session["reg_dev_phone_code"] = phone_code
+                else:
+                    session.pop("reg_dev_phone_code", None)
+            else:
+                session.pop("reg_dev_email_code", None)
+                session.pop("reg_dev_phone_code", None)
+
+            if not email_ok or not sms_ok:
+                flash(
+                    "Pending registration saved. One verification channel could not be sent — please retry below.",
+                    "info",
+                )
+            else:
+                flash("Verification codes sent to your email and mobile number.", "success")
+            return redirect(url_for("auth.verify_registration"))
 
     return render_template("auth/register.html", errors=errors, form_data=form_data)
+
+
+@auth_bp.get("/register/verify")
+def verify_registration():
+    if get_current_user() is not None:
+        return redirect(url_for("posts.index"))
+
+    pending = _get_active_pending()
+    if pending is None:
+        flash("Your verification session expired. Please register again.", "info")
+        return redirect(url_for("auth.register"))
+
+    return render_template(
+        "auth/verify_registration.html",
+        masked_email=_mask_email(pending.email),
+        masked_phone=_mask_phone(pending.phone_e164),
+        email_verified=bool(pending.email_verified_at),
+        phone_verified=bool(pending.phone_verified_at),
+        email_cooldown=_remaining_cooldown(pending.email_last_sent_at),
+        phone_cooldown=_remaining_cooldown(pending.phone_last_sent_at),
+        email_status=session.get("reg_email_status", "sent"),
+        phone_status=session.get("reg_phone_status", "sent"),
+        dev_email_code=session.get("reg_dev_email_code") if _is_non_production() else None,
+        dev_phone_code=session.get("reg_dev_phone_code") if _is_non_production() else None,
+    )
+
+
+def _handle_channel_verify(channel: str):
+    pending = _get_active_pending()
+    if pending is None:
+        return jsonify({"error": "Verification session expired. Please register again."}), 400
+
+    data = request.get_json(silent=True) or request.form
+    code = (data.get("code") or "").strip()
+    if not OTP_CODE_RE.match(code):
+        return jsonify({"error": "Enter the 6-digit verification code."}), 400
+
+    now = utcnow()
+    max_att = otp_max_attempts()
+
+    if channel == "email":
+        if pending.email_verified_at is not None:
+            return jsonify({"ok": True, "channel": "email", "verified": True, "complete": bool(pending.phone_verified_at)}), 200
+        if pending.email_otp_attempts >= max_att:
+            pending.email_otp_hash = None
+            db.session.commit()
+            return jsonify({"error": "Maximum verification attempts reached. Please resend a new code."}), 429
+        if not pending.email_otp_hash or not pending.email_otp_expires_at:
+            return jsonify({"error": "No active email code. Please click Resend OTP."}), 400
+        if _ensure_utc(pending.email_otp_expires_at) < now:
+            pending.email_otp_hash = None
+            db.session.commit()
+            return jsonify({"error": "Email verification code expired. Please request a new code."}), 400
+        if not verify_otp_hash("email", pending.email_canonical, pending.email_otp_hash, code):
+            pending.email_otp_attempts += 1
+            if pending.email_otp_attempts >= max_att:
+                pending.email_otp_hash = None
+            db.session.commit()
+            return jsonify({"error": "Invalid email verification code."}), 400
+
+        pending.email_verified_at = now
+        pending.email_otp_hash = None
+        pending.email_otp_expires_at = None
+        session.pop("reg_dev_email_code", None)
+    else:
+        if pending.phone_verified_at is not None:
+            return jsonify({"ok": True, "channel": "phone", "verified": True, "complete": bool(pending.email_verified_at)}), 200
+        if pending.phone_otp_attempts >= max_att:
+            pending.phone_otp_hash = None
+            db.session.commit()
+            return jsonify({"error": "Maximum verification attempts reached. Please resend a new code."}), 429
+        if not pending.phone_otp_hash or not pending.phone_otp_expires_at:
+            return jsonify({"error": "No active mobile code. Please click Resend OTP."}), 400
+        if _ensure_utc(pending.phone_otp_expires_at) < now:
+            pending.phone_otp_hash = None
+            db.session.commit()
+            return jsonify({"error": "Mobile verification code expired. Please request a new code."}), 400
+        if not verify_otp_hash("phone", pending.phone_e164, pending.phone_otp_hash, code):
+            pending.phone_otp_attempts += 1
+            if pending.phone_otp_attempts >= max_att:
+                pending.phone_otp_hash = None
+            db.session.commit()
+            return jsonify({"error": "Invalid mobile verification code."}), 400
+
+        pending.phone_verified_at = now
+        pending.phone_otp_hash = None
+        pending.phone_otp_expires_at = None
+        session.pop("reg_dev_phone_code", None)
+
+    both_verified = bool(pending.email_verified_at and pending.phone_verified_at)
+    if not both_verified:
+        db.session.commit()
+        return jsonify({"ok": True, "channel": channel, "verified": True, "complete": False}), 200
+
+    user, err = _activate_pending_if_both_verified(pending)
+    if err or user is None:
+        return jsonify({"error": err or "Could not activate account."}), 409
+
+    return (
+        jsonify(
+            {
+                "ok": True,
+                "channel": channel,
+                "verified": True,
+                "complete": True,
+                "redirect": url_for("posts.index"),
+            }
+        ),
+        200,
+    )
+
+
+@auth_bp.post("/register/verify/email")
+@limiter.limit("10 per minute")
+def verify_registration_email():
+    return _handle_channel_verify("email")
+
+
+@auth_bp.post("/register/verify/phone")
+@limiter.limit("10 per minute")
+def verify_registration_phone():
+    return _handle_channel_verify("phone")
+
+
+@auth_bp.post("/register/resend")
+@limiter.limit("3 per minute")
+def resend_registration_otp():
+    pending = _get_active_pending()
+    if pending is None:
+        return jsonify({"error": "Verification session expired. Please register again."}), 400
+
+    data = request.get_json(silent=True) or request.form
+    channel = (data.get("channel") or "").strip().lower()
+    if channel not in {"email", "phone"}:
+        return jsonify({"error": "Channel must be 'email' or 'phone'."}), 400
+
+    now = utcnow()
+    ttl = timedelta(seconds=otp_ttl_seconds())
+
+    if channel == "email":
+        if pending.email_verified_at is not None:
+            return jsonify({"ok": True, "already_verified": True}), 200
+        wait = _remaining_cooldown(pending.email_last_sent_at)
+        if wait > 0:
+            return jsonify({"error": f"Please wait {wait}s before resending.", "retry_after": wait}), 429
+
+        code = generate_otp_code()
+        pending.email_otp_hash = hash_otp("email", pending.email_canonical, code)
+        pending.email_otp_expires_at = now + ttl
+        pending.email_otp_attempts = 0
+        pending.email_last_sent_at = now
+        db.session.commit()
+
+        sent, provider = send_email_otp(pending.email, code, display_name=pending.display_name)
+        session["reg_email_status"] = "sent" if sent else f"failed:{provider}"
+        if not sent:
+            return jsonify({"error": "Email delivery failed. Please retry shortly."}), 503
+
+        payload = {"ok": True, "channel": "email", "cooldown_seconds": otp_cooldown_seconds()}
+        if provider == "dev-mock" and _is_non_production():
+            session["reg_dev_email_code"] = code
+            payload["dev_code"] = code
+        return jsonify(payload), 200
+
+    if pending.phone_verified_at is not None:
+        return jsonify({"ok": True, "already_verified": True}), 200
+    wait = _remaining_cooldown(pending.phone_last_sent_at)
+    if wait > 0:
+        return jsonify({"error": f"Please wait {wait}s before resending.", "retry_after": wait}), 429
+
+    code = generate_otp_code()
+    pending.phone_otp_hash = hash_otp("phone", pending.phone_e164, code)
+    pending.phone_otp_expires_at = now + ttl
+    pending.phone_otp_attempts = 0
+    pending.phone_last_sent_at = now
+    db.session.commit()
+
+    sent, provider = send_sms_otp(pending.phone_e164, code)
+    session["reg_phone_status"] = "sent" if sent else f"failed:{provider}"
+    if not sent:
+        return jsonify({"error": "SMS delivery failed. Please check provider configuration or retry."}), 503
+
+    payload = {"ok": True, "channel": "phone", "cooldown_seconds": otp_cooldown_seconds()}
+    if provider == "dev-mock" and _is_non_production():
+        session["reg_dev_phone_code"] = code
+        payload["dev_code"] = code
+    return jsonify(payload), 200
 
 
 @auth_bp.route("/login", methods=["GET", "POST"])
@@ -239,13 +583,12 @@ def otp_request():
     if not result["ok"]:
         return jsonify({"error": result["error"]}), 503
 
-    # Anti-enumeration: identical message whether the account already exists or not
     payload = {
         "ok": True,
         "channel": channel,
         "identifier": target,
         "message": "If this contact is eligible, a 6-digit verification code has been sent.",
-        "cooldown_seconds": 60,
+        "cooldown_seconds": otp_cooldown_seconds(),
     }
     if result.get("dev_code"):
         payload["dev_code"] = result["dev_code"]
@@ -258,7 +601,7 @@ def otp_request():
 @auth_bp.post("/auth/otp/verify")
 @limiter.limit("10 per minute")
 def otp_verify():
-    """Verify a 6-digit OTP, rotate session, and sign in or create a 'user' account."""
+    """Verify a 6-digit OTP for passwordless /login."""
     data = request.get_json(silent=True) or request.form
     channel = (data.get("channel") or "").strip().lower()
     raw_identifier = (data.get("identifier") or "").strip()
