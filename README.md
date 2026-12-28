@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/saanvi221/inkwell/actions/workflows/ci.yml/badge.svg)](https://github.com/saanvi221/inkwell/actions/workflows/ci.yml)
 
-**Live Demo:** _Add Render URL after deployment_
+**Live Demo:** [https://inkwell-9n1b.onrender.com](https://inkwell-9n1b.onrender.com)
 
 Inkwell is a production-hardened, multi-user publishing platform built with **Flask**, **PostgreSQL 16**, **Redis 7**, **SQLAlchemy 2.x**, and a warm literary editorial UI (**Warm Archival Paper** / **Midnight Desk** / **Sepia Reading Room**). Every member can publish essays immediately, upload real photos (EXIF-stripped via Pillow), attach up to 6 external live reference URLs, bookmark a personal Reading List, and sign in with Email + Password or Email OTP.
 
