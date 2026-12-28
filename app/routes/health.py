@@ -1,9 +1,17 @@
-from flask import Blueprint, jsonify
+from flask import Blueprint, Response, jsonify
 from sqlalchemy import text
 
-from app.extensions import db
+from app.extensions import csrf, db, limiter
 
 health_bp = Blueprint("health", __name__)
+
+
+@health_bp.get("/ping")
+@limiter.exempt
+@csrf.exempt
+def ping():
+    """Database-free, Redis-free keep-alive endpoint for external uptime monitors."""
+    return Response("ok", status=200, content_type="text/plain; charset=utf-8")
 
 
 @health_bp.get("/health")

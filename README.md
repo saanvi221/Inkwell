@@ -95,13 +95,13 @@ pytest -v --tb=short
 1. **Create Web Service** from this repository (Docker runtime using `Dockerfile`, or Python `3.12` native runtime).
 2. **Pre-Deploy / Release Command:** `flask --app run db upgrade`
 3. **Start Command (Docker default):** `gunicorn 'run:app' --bind 0.0.0.0:${PORT:-5000} --workers 2 --threads 4 --timeout 60 --access-logfile -`
-4. **Health Check Path:** `/health`
+4. **Health Check Path:** `/health` (database readiness); **Keep-Alive Ping:** `/ping` (database-free, Redis-free, rate-limit-exempt `"ok"` for `cron-job.org`)
 5. **Notes:**
    - Configure **Cloudinary** in production so uploaded photos persist across container restarts.
-   - Some free cloud tiers restrict outbound SMTP (`465`/`587`); switch `EMAIL_PROVIDER=resend` with a verified domain and `RESEND_API_KEY` if outbound SMTP is blocked.
+   - Render Free blocks outbound SMTP (`25`/`465`/`587`). Set `EMAIL_PROVIDER=brevo` with `BREVO_API_KEY` and `BREVO_SENDER_EMAIL` (HTTPS port `443`) — or `EMAIL_PROVIDER=resend` with a verified domain and `RESEND_API_KEY`.
 
 ## Environment Variable Keys
 
 - **Required in Production:** `SECRET_KEY` (32+ chars), `FLASK_ENV=production`, `DATABASE_URL` (PostgreSQL), `SESSION_COOKIE_SECURE=true`, `TRUST_PROXY=true`
 - **Recommended in Production:** `REDIS_URL` (Upstash `rediss://` for shared cache, rate limiting, and OTP storage), `CLOUDINARY_URL` (or `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`)
-- **Email OTP:** `EMAIL_PROVIDER` (`smtp` \| `resend` \| `auto`), `MAIL_PROVIDER`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `RESEND_API_KEY`, `ALLOW_ONLY_GMAIL`, `CHECK_EMAIL_DELIVERABILITY`, `OTP_EXPIRY_SECONDS`, `OTP_RESEND_COOLDOWN`, `OTP_MAX_ATTEMPTS`
+- **Email OTP:** `EMAIL_PROVIDER` (`auto` \| `brevo` \| `smtp` \| `resend`), `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`, `MAIL_PROVIDER`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `RESEND_API_KEY`, `ALLOW_ONLY_GMAIL`, `CHECK_EMAIL_DELIVERABILITY`, `OTP_EXPIRY_SECONDS`, `OTP_RESEND_COOLDOWN`, `OTP_MAX_ATTEMPTS`

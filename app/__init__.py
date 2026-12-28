@@ -88,8 +88,11 @@ def create_app(config_name: str | None = None, test_config: dict | None = None) 
 
     @app.before_request
     def _setup_request_context() -> None:
-        g.csp_nonce = secrets.token_urlsafe(16)
+        g.csp_nonce = ""
         g.current_user = None
+        if request.path == "/ping":
+            return
+        g.csp_nonce = secrets.token_urlsafe(16)
         user_id = session.get("user_id")
         if user_id is not None:
             user = db.session.get(models.User, user_id)

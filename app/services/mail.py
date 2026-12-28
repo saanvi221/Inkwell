@@ -2,8 +2,10 @@ import json
 import os
 import smtplib
 import ssl
+import urllib.error
 import urllib.request
 from email.message import EmailMessage
+from email.utils import parseaddr
 
 from flask import current_app, render_template
 
@@ -133,16 +135,83 @@ def send_via_resend(
     return False, "resend-error"
 
 
+def _resolve_brevo_sender_email() -> str:
+    """Pick Brevo sender email: BREVO_SENDER_EMAIL -> MAIL_FROM -> SMTP_USER (skip resend.dev)."""
+    candidates = [
+        _clean_env_str(current_app.config.get("BREVO_SENDER_EMAIL")),
+        _clean_env_str(current_app.config.get("MAIL_FROM")),
+        _clean_env_str(current_app.config.get("SMTP_USER")),
+    ]
+    for raw in candidates:
+        if not raw or "resend.dev" in raw.lower():
+            continue
+        _, addr = parseaddr(raw)
+        email = (addr or raw).strip()
+        if email and "@" in email:
+            return email
+    return ""
+
+
+def _send_via_brevo(
+    recipient_email: str, subject: str, text_body: str, html_body: str
+) -> tuple[bool, str]:
+    """Send an email via Brevo HTTPS API (v3/smtp/email) for hosts blocking outbound SMTP.
+
+    Raises RuntimeError with a sanitized message on misconfiguration, non-2xx HTTP status,
+    or network error. Never includes the API key or OTP code.
+    """
+    api_key = _clean_env_str(current_app.config.get("BREVO_API_KEY"))
+    sender_email = _resolve_brevo_sender_email()
+    sender_name = _clean_env_str(current_app.config.get("BREVO_SENDER_NAME")) or "Inkwell"
+
+    if not api_key:
+        raise RuntimeError("Brevo is not configured: BREVO_API_KEY is missing.")
+    if not sender_email:
+        raise RuntimeError("Brevo is not configured: sender email is missing.")
+
+    payload = json.dumps(
+        {
+            "sender": {"name": sender_name, "email": sender_email},
+            "to": [{"email": recipient_email}],
+            "subject": subject,
+            "textContent": text_body,
+            "htmlContent": html_body,
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.brevo.com/v3/smtp/email",
+        data=payload,
+        headers={
+            "api-key": api_key,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "Inkwell/1.0",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            if 200 <= resp.status < 300:
+                return True, "brevo"
+            raise RuntimeError(f"Brevo API error: HTTP {resp.status}")
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"Brevo API error: HTTP {exc.code}") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise RuntimeError(f"Brevo request failed: {type(exc).__name__}") from exc
+
+
 def _resolve_email_provider() -> str:
-    """Select active email provider honoring EMAIL_PROVIDER (auto | smtp | resend)."""
+    """Select active email provider honoring EMAIL_PROVIDER (auto | brevo | smtp | resend)."""
     explicit = _clean_env_str(current_app.config.get("EMAIL_PROVIDER")).lower()
+    if explicit == "brevo":
+        return "brevo"
     if explicit in {"smtp", "gmail"}:
         return "smtp"
     if explicit == "resend":
         return "resend"
 
-    # Legacy MAIL_PROVIDER fallback only if EMAIL_PROVIDER is unset/auto
-    legacy = _clean_env_str(current_app.config.get("MAIL_PROVIDER")).lower()
+    # auto (or unset/blank): prefer brevo -> resend -> smtp
+    brevo_key = _clean_env_str(current_app.config.get("BREVO_API_KEY"))
     resend_key = _clean_env_str(current_app.config.get("RESEND_API_KEY"))
     smtp_ready = all(
         [
@@ -152,21 +221,12 @@ def _resolve_email_provider() -> str:
         ]
     )
 
-    if explicit == "auto":
-        if smtp_ready and not resend_key:
-            return "smtp"
-        if resend_key:
-            return "resend"
-        if smtp_ready:
-            return "smtp"
-        return "none"
-
-    if legacy == "resend":
+    if brevo_key:
+        return "brevo"
+    if resend_key:
         return "resend"
     if smtp_ready:
         return "smtp"
-    if resend_key:
-        return "resend"
     return "none"
 
 
@@ -177,7 +237,7 @@ def send_email_otp(
     display_name: str | None = None,
     expiry_seconds: int | None = None,
 ) -> tuple[bool, str]:
-    """Dispatch an HTML + text OTP email via configured provider (auto | smtp | resend).
+    """Dispatch an HTML + text OTP email via configured provider (auto | brevo | smtp | resend).
 
     Never logs OTP codes or email credentials in production.
     """
@@ -186,6 +246,8 @@ def send_email_otp(
     subject = "Verify your Inkwell email address"
     text_body, html_body = _render_otp_email(code, display_name=display_name, expiry_seconds=ttl)
 
+    if provider == "brevo":
+        return _send_via_brevo(recipient_email, subject, text_body, html_body)
     if provider == "resend":
         return send_via_resend(recipient_email, subject, text_body, html_body)
     if provider == "smtp":

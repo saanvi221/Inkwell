@@ -1,3 +1,5 @@
+import json
+import urllib.error
 from unittest.mock import MagicMock, patch
 
 from app.extensions import db
@@ -234,3 +236,136 @@ def test_otp_request_failure_clears_cooldown_for_immediate_retry(client, caplog)
         r2 = client.post("/auth/otp/request", json={"identifier": "retry.login@gmail.com"})
         assert r2.status_code == 200
         assert r2.get_json()["ok"] is True
+
+
+def test_ping_is_db_free_redis_free_and_exempt_from_rate_limit(client):
+    with (
+        patch("app.routes.health.db.session.execute", side_effect=AssertionError("DB must not be called")),
+        patch("app.services.cache.cache_service._get_redis", side_effect=AssertionError("Redis must not be called")),
+    ):
+        for _ in range(10):
+            r_get = client.get("/ping")
+            assert r_get.status_code == 200
+            assert r_get.data == b"ok"
+            assert r_get.content_type.startswith("text/plain")
+
+            r_head = client.head("/ping")
+            assert r_head.status_code == 200
+            assert r_head.data == b""
+
+
+def test_email_provider_brevo_posts_expected_payload_and_headers(app):
+    with app.app_context():
+        app.config.update(
+            EMAIL_PROVIDER="brevo",
+            BREVO_API_KEY="xkeysib-fake-test-key",
+            BREVO_SENDER_EMAIL="Inkwell Team <noreply@inkwell.test>",
+            BREVO_SENDER_NAME="Inkwell",
+        )
+        fake_resp = MagicMock()
+        fake_resp.status = 201
+        fake_ctx = MagicMock()
+        fake_ctx.__enter__.return_value = fake_resp
+
+        with patch("app.services.mail.urllib.request.urlopen", return_value=fake_ctx) as mock_open:
+            ok, provider = mail_send_email_otp("reader@example.com", "246810", display_name="Priya")
+            assert ok is True
+            assert provider == "brevo"
+            mock_open.assert_called_once()
+            req = mock_open.call_args[0][0]
+            assert req.full_url == "https://api.brevo.com/v3/smtp/email"
+            assert req.get_header("Api-key") == "xkeysib-fake-test-key"
+            assert req.get_header("Content-type") == "application/json"
+            assert req.get_header("Accept") == "application/json"
+            assert req.get_header("User-agent") == "Inkwell/1.0"
+            body = json.loads(req.data.decode("utf-8"))
+            assert body["sender"] == {"name": "Inkwell", "email": "noreply@inkwell.test"}
+            assert body["to"] == [{"email": "reader@example.com"}]
+            assert "246810" in body["textContent"]
+            assert "246810" in body["htmlContent"]
+
+
+def test_brevo_error_is_sanitized_and_clears_resend_cooldown(client, app, caplog):
+    secret_key = "xkeysib-super-secret-value-never-log"
+    with app.app_context():
+        app.config.update(
+            EMAIL_PROVIDER="brevo",
+            BREVO_API_KEY=secret_key,
+            BREVO_SENDER_EMAIL="noreply@inkwell.test",
+            BREVO_SENDER_NAME="Inkwell",
+        )
+
+    http_err = urllib.error.HTTPError(
+        url="https://api.brevo.com/v3/smtp/email",
+        code=401,
+        msg="Unauthorized",
+        hdrs=None,
+        fp=None,
+    )
+    with patch("app.services.mail.urllib.request.urlopen", side_effect=http_err):
+        r1 = client.post(
+            "/register",
+            data={
+                "display_name": "Brevo Retry",
+                "email": "brevo.retry@example.com",
+                "password": "StrongPassword!123",
+                "confirm_password": "StrongPassword!123",
+            },
+            follow_redirects=True,
+        )
+    assert r1.status_code == 200
+    assert 'data-cooldown="0"' in r1.data.decode("utf-8")
+    assert "HTTP 401" in caplog.text
+    assert secret_key not in caplog.text
+
+    fake_resp = MagicMock()
+    fake_resp.status = 201
+    fake_ctx = MagicMock()
+    fake_ctx.__enter__.return_value = fake_resp
+    with patch("app.services.mail.urllib.request.urlopen", return_value=fake_ctx):
+        r2 = client.post("/register/resend", json={})
+        assert r2.status_code == 200
+        assert r2.get_json()["ok"] is True
+
+
+def test_email_provider_smtp_beats_brevo_and_auto_picks_brevo(app):
+    with app.app_context():
+        app.config.update(
+            EMAIL_PROVIDER="smtp",
+            BREVO_API_KEY="xkeysib-present-but-ignored",
+            BREVO_SENDER_EMAIL="noreply@inkwell.test",
+            SMTP_HOST="smtp.gmail.com",
+            SMTP_PORT=465,
+            SMTP_USER="sender@gmail.com",
+            SMTP_PASSWORD="abcd efgh ijkl mnop",
+            MAIL_FROM="",
+        )
+        mock_server = MagicMock()
+        mock_ctx = MagicMock()
+        mock_ctx.__enter__.return_value = mock_server
+
+        with (
+            patch("app.services.mail.smtplib.SMTP_SSL", return_value=mock_ctx) as ssl_cls,
+            patch("app.services.mail.urllib.request.urlopen") as http_call,
+        ):
+            ok, provider = mail_send_email_otp("user@gmail.com", "135791")
+            assert ok is True
+            assert provider == "gmail-smtp"
+            ssl_cls.assert_called_once()
+            http_call.assert_not_called()
+
+        # Now EMAIL_PROVIDER=auto picks Brevo when BREVO_API_KEY is set
+        app.config["EMAIL_PROVIDER"] = "auto"
+        fake_resp = MagicMock()
+        fake_resp.status = 201
+        fake_http_ctx = MagicMock()
+        fake_http_ctx.__enter__.return_value = fake_resp
+        with (
+            patch("app.services.mail.smtplib.SMTP_SSL") as ssl_cls2,
+            patch("app.services.mail.urllib.request.urlopen", return_value=fake_http_ctx) as http_call2,
+        ):
+            ok, provider = mail_send_email_otp("user@gmail.com", "975310")
+            assert ok is True
+            assert provider == "brevo"
+            http_call2.assert_called_once()
+            ssl_cls2.assert_not_called()

@@ -85,11 +85,14 @@ class BaseConfig:
     OTP_RESEND_COOLDOWN = int((os.environ.get("OTP_RESEND_COOLDOWN") or "60").strip() or "60")
     OTP_MAX_ATTEMPTS = int((os.environ.get("OTP_MAX_ATTEMPTS") or "5").strip() or "5")
 
-    # Configurable email delivery (auto | smtp | resend; gmail alias supported for MAIL_PROVIDER)
+    # Configurable email delivery (auto | brevo | smtp | resend; gmail alias supported for MAIL_PROVIDER)
     EMAIL_PROVIDER = (
         os.environ.get("EMAIL_PROVIDER") or os.environ.get("MAIL_PROVIDER") or "auto"
     ).strip().strip('"').strip("'").lower()
     MAIL_PROVIDER = (os.environ.get("MAIL_PROVIDER") or "gmail").strip().strip('"').strip("'").lower()
+    BREVO_API_KEY = (os.environ.get("BREVO_API_KEY") or "").strip().strip('"').strip("'")
+    BREVO_SENDER_EMAIL = (os.environ.get("BREVO_SENDER_EMAIL") or "").strip().strip('"').strip("'")
+    BREVO_SENDER_NAME = (os.environ.get("BREVO_SENDER_NAME") or "Inkwell").strip().strip('"').strip("'") or "Inkwell"
     RESEND_API_KEY = (os.environ.get("RESEND_API_KEY") or "").strip().strip('"').strip("'")
     MAIL_FROM = (os.environ.get("MAIL_FROM") or "").strip().strip('"').strip("'")
     SMTP_HOST = (os.environ.get("SMTP_HOST") or "smtp.gmail.com").strip().strip('"').strip("'")
