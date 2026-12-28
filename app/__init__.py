@@ -25,7 +25,13 @@ def create_app(config_name: str | None = None, test_config: dict | None = None) 
     if env_name not in config_by_name:
         env_name = "development"
 
-    if env_name != "testing":
+    if env_name == "production":
+        raw_secret = (os.environ.get("SECRET_KEY") or "").strip()
+        if not raw_secret or len(raw_secret) < 32 or "change-me" in raw_secret.lower():
+            raise RuntimeError(
+                "SECRET_KEY must be set to a strong value (32+ characters) when FLASK_ENV=production."
+            )
+    elif env_name != "testing":
         _ensure_secret_key()
 
     app = Flask(__name__, instance_relative_config=True)
@@ -40,6 +46,20 @@ def create_app(config_name: str | None = None, test_config: dict | None = None) 
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
     Path(app.config["UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
+
+    if env_name == "production":
+        has_cloudinary = bool(app.config.get("CLOUDINARY_URL")) or all(
+            [
+                app.config.get("CLOUDINARY_CLOUD_NAME"),
+                app.config.get("CLOUDINARY_API_KEY"),
+                app.config.get("CLOUDINARY_API_SECRET"),
+            ]
+        )
+        if not has_cloudinary:
+            app.logger.warning(
+                "Cloudinary is not configured in production; local disk uploads under "
+                "instance/uploads/ will not persist across container restarts."
+            )
 
     db.init_app(app)
     migrate.init_app(app, db)

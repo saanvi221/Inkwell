@@ -42,11 +42,12 @@ Historical benchmark measurements from [`docs/benchmarks/REPORT.md`](docs/benchm
 
 ## Automated Tests
 
-- **PyTest Suite:** **`27 passed`** (`sqlite:///:memory:` + `SimpleCache` + `tmp_path` uploads, zero impact on remote Neon DB)
+- **PyTest Suite:** **`40 passed`** (`sqlite:///:memory:` + `SimpleCache` + `tmp_path` uploads, zero impact on remote Neon DB)
   - `tests/test_auth_rbac.py` (5 tests) — forced `user` role, 10-char password, immediate Studio access, cross-user `403` + `AuditLog` IDOR logging, admin moderation & self-demotion guard
-  - `tests/test_media_links.py` (5 tests) — auth guard, JPEG EXIF stripping + `nosniff`, SVG/fake PNG/oversize blocking, media ownership `403`, live URL validation & `nofollow ugc`
   - `tests/test_dual_otp_registration.py` (6 tests) — mocked Gmail SMTP HTML email, pending registration activation, unverified login block, incorrect/expired/reused OTP, cooldown/5-attempt lockout, duplicate email generic error, provider failure preservation
-  - `tests/test_otp_security.py` (3 tests) — Gmail canonicalization, `ALLOW_ONLY_GMAIL` toggle, email OTP login cooldown/single-use/lockout
+  - `tests/test_media_links.py` (5 tests) — auth guard, JPEG EXIF stripping + `nosniff`, SVG/fake PNG/oversize blocking, media ownership `403`, live URL validation & `nofollow ugc`
+  - `tests/test_otp_security.py` (8 tests) — Gmail canonicalization, `ALLOW_ONLY_GMAIL` toggle, email OTP login cooldown/single-use/lockout, `EMAIL_PROVIDER=smtp` override, App Password space stripping, port `465`/`587` SSL/STARTTLS, `MAIL_FROM` fallback, dotted Gmail end-to-end, premature `Verified` badge guard & cooldown reset on send failure
+  - `tests/test_pool_and_latency.py` (3 tests) — Neon PostgreSQL `SQLALCHEMY_ENGINE_OPTIONS` hardening vs SQLite `{}`, DNS MX lookup disabled by default, single-`SELECT` duplicate email check
   - `tests/test_posts_cache.py` (4 tests) — CRUD/slug dedup/read time, admin `MISS -> HIT` sequence, write/delete invalidation, bookmark Reading List flow
   - `tests/test_search_pagination.py` (4 tests) — disjoint keyset cursor pages, `400` invalid cursor, tag filtering, safe `<mark>` snippets
   - `tests/test_security.py` (5 tests) — `nh3` XSS guard, cover URL scheme guard, CSRF enforcement, `429` rate limiting, minimal `/health`, `/benchmarks` `404`, non-admin telemetry hiding
@@ -89,6 +90,18 @@ set FLASK_ENV=testing
 pytest -v --tb=short
 ```
 
-## Optional Production Env Keys
+## Render Deployment
 
-`SECRET_KEY`, `FLASK_ENV`, `SESSION_COOKIE_SECURE`, `TRUST_PROXY`, `DATABASE_URL`, `REDIS_URL`, `ALLOW_ONLY_GMAIL`, `CHECK_EMAIL_DELIVERABILITY`, `MAIL_PROVIDER`, `RESEND_API_KEY`, `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `OTP_EXPIRY_SECONDS`, `OTP_RESEND_COOLDOWN`, `OTP_MAX_ATTEMPTS`, `CLOUDINARY_URL`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`.
+1. **Create Web Service** from this repository (Docker runtime using `Dockerfile`, or Python `3.12` native runtime).
+2. **Pre-Deploy / Release Command:** `flask --app run db upgrade`
+3. **Start Command (Docker default):** `gunicorn 'run:app' --bind 0.0.0.0:${PORT:-5000} --workers 2 --threads 4 --timeout 60 --access-logfile -`
+4. **Health Check Path:** `/health`
+5. **Notes:**
+   - Configure **Cloudinary** in production so uploaded photos persist across container restarts.
+   - Some free cloud tiers restrict outbound SMTP (`465`/`587`); switch `EMAIL_PROVIDER=resend` with a verified domain and `RESEND_API_KEY` if outbound SMTP is blocked.
+
+## Environment Variable Keys
+
+- **Required in Production:** `SECRET_KEY` (32+ chars), `FLASK_ENV=production`, `DATABASE_URL` (PostgreSQL), `SESSION_COOKIE_SECURE=true`, `TRUST_PROXY=true`
+- **Recommended in Production:** `REDIS_URL` (Upstash `rediss://` for shared cache, rate limiting, and OTP storage), `CLOUDINARY_URL` (or `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`)
+- **Email OTP:** `EMAIL_PROVIDER` (`smtp` \| `resend` \| `auto`), `MAIL_PROVIDER`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `RESEND_API_KEY`, `ALLOW_ONLY_GMAIL`, `CHECK_EMAIL_DELIVERABILITY`, `OTP_EXPIRY_SECONDS`, `OTP_RESEND_COOLDOWN`, `OTP_MAX_ATTEMPTS`
