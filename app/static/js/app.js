@@ -897,7 +897,11 @@
             return;
           }
           card.classList.add("is-verified");
-          if (badge) badge.hidden = false;
+          if (badge) {
+            badge.className = "verified-badge";
+            badge.textContent = "✓ Verified";
+            badge.hidden = false;
+          }
           if (controls) controls.hidden = true;
           showNotice("Email verified! Signing you in...");
           if (data.complete && data.redirect) {

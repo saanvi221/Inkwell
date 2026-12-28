@@ -1252,6 +1252,10 @@ body.reader-sans .prose {
   font-weight: 600;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 .verified-badge {
   display: inline-flex;
   align-items: center;
@@ -1262,6 +1266,19 @@ body.reader-sans .prose {
   border-radius: 999px;
   background: var(--success-soft);
   color: var(--success);
+}
+
+.status-pill--pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  color: var(--ink-secondary);
 }
 
 .profile-header {

@@ -187,10 +187,13 @@ def issue_email_otp(normalized_email: str, canonical_email: str) -> dict:
         sent, provider = send_email_otp(normalized_email, code)
     except Exception as exc:
         current_app.logger.warning(
-            "Email OTP delivery failed: %s: %s", type(exc).__name__, str(exc)
+            "Email OTP delivery failed (otp/request): %s: %s", type(exc).__name__, str(exc)
         )
         sent, provider = False, "smtp-exception"
     if not sent:
+        # Do not penalize the user with a 60s resend cooldown when delivery failed.
+        _store_delete(cd_key)
+        _store_delete(_otp_key(canonical_email))
         return {
             "ok": False,
             "cooldown": False,

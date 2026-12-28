@@ -11,7 +11,11 @@
           <h1 class="verify-card__title">Enter your 6-digit code</h1>
           <p class="verify-card__dest mono">{{ masked_email }}</p>
         </div>
-        <span class="verified-badge" data-verify-badge {% if not email_verified %}hidden{% endif %}>✓ Verified</span>
+        {% if email_verified %}
+          <span class="verified-badge" data-verify-badge>✓ Verified</span>
+        {% else %}
+          <span class="status-pill--pending" data-verify-badge>Pending verification</span>
+        {% endif %}
       </div>
 
       <p class="auth-subtitle">Your account becomes active right after you verify your email. Codes expire in 5 minutes.</p>

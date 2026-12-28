@@ -179,3 +179,58 @@ def test_dotted_gmail_canonical_otp_end_to_end(client, app):
         )
         assert user.email == dotted
         assert user.email_verified_at is not None
+
+
+def test_register_verify_shows_pending_badge_and_clears_cooldown_on_send_failure(client, caplog):
+    # First POST /register fails to deliver email
+    with patch("app.routes.auth.send_email_otp", side_effect=RuntimeError("smtp timeout")):
+        reg_resp = client.post(
+            "/register",
+            data={
+                "display_name": "Retry Tester",
+                "email": "retry.tester@gmail.com",
+                "password": "StrongPassword!123",
+                "confirm_password": "StrongPassword!123",
+            },
+            follow_redirects=True,
+        )
+    assert reg_resp.status_code == 200
+    html = reg_resp.data.decode("utf-8")
+    # Must NOT show premature Verified badge before OTP verification
+    assert "✓ Verified" not in html
+    assert "Pending verification" in html
+    # Cooldown must be 0 so Resend Email OTP button is immediately unlocked
+    assert 'data-cooldown="0"' in html
+    assert "Resend Email OTP" in html
+    assert "Email OTP delivery failed (register): RuntimeError: smtp timeout" in caplog.text
+
+    # Immediate retry succeeds because cooldown was cleared on failure
+    captured = {}
+
+    def fake_send(email, code, display_name=None):
+        captured["email"] = email
+        captured["code"] = code
+        return True, "gmail-smtp"
+
+    with patch("app.routes.auth.send_email_otp", side_effect=fake_send):
+        resend_resp = client.post("/register/resend", json={})
+        assert resend_resp.status_code == 200
+        assert resend_resp.get_json()["ok"] is True
+        assert captured["email"] == "retry.tester@gmail.com"
+
+        ver_resp = client.post("/register/verify/email", json={"code": captured["code"]})
+        assert ver_resp.status_code == 200
+        assert ver_resp.get_json()["complete"] is True
+
+
+def test_otp_request_failure_clears_cooldown_for_immediate_retry(client, caplog):
+    with patch("app.services.otp.send_email_otp", side_effect=RuntimeError("temp error")):
+        r1 = client.post("/auth/otp/request", json={"identifier": "retry.login@gmail.com"})
+        assert r1.status_code == 503
+        assert "Email OTP delivery failed (otp/request): RuntimeError: temp error" in caplog.text
+
+    # Immediate retry should NOT return 429 cooldown
+    with patch("app.services.otp.send_email_otp", return_value=(True, "gmail-smtp")):
+        r2 = client.post("/auth/otp/request", json={"identifier": "retry.login@gmail.com"})
+        assert r2.status_code == 200
+        assert r2.get_json()["ok"] is True

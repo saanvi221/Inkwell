@@ -3,7 +3,7 @@ import secrets
 from datetime import timedelta, timezone
 from urllib.parse import urlparse
 
-from flask import Blueprint, flash, g, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, current_app, flash, g, jsonify, redirect, render_template, request, session, url_for
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 
@@ -182,13 +182,23 @@ def register():
             db.session.add(pending)
             db.session.commit()
 
-            email_ok, email_provider = send_email_otp(
-                normalized_email, email_code, display_name=display_name
-            )
+            try:
+                email_ok, email_provider = send_email_otp(
+                    normalized_email, email_code, display_name=display_name
+                )
+            except Exception as exc:
+                current_app.logger.warning(
+                    "Email OTP delivery failed (register): %s: %s", type(exc).__name__, str(exc)
+                )
+                email_ok, email_provider = False, "smtp-exception"
+
             session[PENDING_SESSION_KEY] = pending.token
             session["reg_email_status"] = "sent" if email_ok else f"failed:{email_provider}"
 
             if not email_ok:
+                # Clear resend cooldown so the user can immediately click Resend Email OTP.
+                pending.email_last_sent_at = None
+                db.session.commit()
                 flash(
                     "Pending registration saved, but we could not send the email right now. Please retry below.",
                     "info",
@@ -210,12 +220,18 @@ def verify_registration():
         flash("Your verification session expired. Please register again.", "info")
         return redirect(url_for("auth.register"))
 
+    email_status = session.get("reg_email_status", "sent")
+    cooldown = (
+        0
+        if email_status.startswith("failed:") or pending.email_last_sent_at is None
+        else _remaining_cooldown(pending.email_last_sent_at)
+    )
     return render_template(
         "auth/verify_registration.html",
         masked_email=_mask_email(pending.email),
         email_verified=bool(pending.email_verified_at),
-        email_cooldown=_remaining_cooldown(pending.email_last_sent_at),
-        email_status=session.get("reg_email_status", "sent"),
+        email_cooldown=cooldown,
+        email_status=email_status,
     )
 
 
@@ -294,6 +310,7 @@ def verify_registration_email():
 @auth_bp.post("/register/resend")
 @limiter.limit("3 per minute")
 def resend_registration_otp():
+    session.pop("_flashes", None)
     pending = _get_active_pending()
     if pending is None:
         return jsonify({"error": "Verification session expired. Please register again."}), 400
@@ -311,10 +328,28 @@ def resend_registration_otp():
     pending.email_last_sent_at = now
     db.session.commit()
 
-    sent, provider = send_email_otp(pending.email, code, display_name=pending.display_name)
+    try:
+        sent, provider = send_email_otp(pending.email, code, display_name=pending.display_name)
+    except Exception as exc:
+        current_app.logger.warning(
+            "Email OTP delivery failed (register/resend): %s: %s", type(exc).__name__, str(exc)
+        )
+        sent, provider = False, "smtp-exception"
+
     session["reg_email_status"] = "sent" if sent else f"failed:{provider}"
     if not sent:
-        return jsonify({"error": "Email delivery failed. Please check SMTP configuration or retry shortly."}), 503
+        # Roll back cooldown so the user can retry immediately.
+        pending.email_last_sent_at = None
+        db.session.commit()
+        return (
+            jsonify(
+                {
+                    "error": "Email delivery failed. Please check SMTP configuration or retry shortly.",
+                    "retry_after": 0,
+                }
+            ),
+            503,
+        )
 
     return jsonify({"ok": True, "cooldown_seconds": otp_cooldown_seconds()}), 200
 
