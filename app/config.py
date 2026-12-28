@@ -85,14 +85,17 @@ class BaseConfig:
     OTP_RESEND_COOLDOWN = int((os.environ.get("OTP_RESEND_COOLDOWN") or "60").strip() or "60")
     OTP_MAX_ATTEMPTS = int((os.environ.get("OTP_MAX_ATTEMPTS") or "5").strip() or "5")
 
-    # Configurable email delivery (gmail | resend)
-    MAIL_PROVIDER = (os.environ.get("MAIL_PROVIDER") or "gmail").strip().lower()
-    RESEND_API_KEY = (os.environ.get("RESEND_API_KEY") or "").strip()
-    MAIL_FROM = (os.environ.get("MAIL_FROM") or "").strip()
-    SMTP_HOST = (os.environ.get("SMTP_HOST") or "smtp.gmail.com").strip()
+    # Configurable email delivery (auto | smtp | resend; gmail alias supported for MAIL_PROVIDER)
+    EMAIL_PROVIDER = (
+        os.environ.get("EMAIL_PROVIDER") or os.environ.get("MAIL_PROVIDER") or "auto"
+    ).strip().strip('"').strip("'").lower()
+    MAIL_PROVIDER = (os.environ.get("MAIL_PROVIDER") or "gmail").strip().strip('"').strip("'").lower()
+    RESEND_API_KEY = (os.environ.get("RESEND_API_KEY") or "").strip().strip('"').strip("'")
+    MAIL_FROM = (os.environ.get("MAIL_FROM") or "").strip().strip('"').strip("'")
+    SMTP_HOST = (os.environ.get("SMTP_HOST") or "smtp.gmail.com").strip().strip('"').strip("'")
     SMTP_PORT = int((os.environ.get("SMTP_PORT") or "465").strip() or "465")
-    SMTP_USER = (os.environ.get("SMTP_USER") or "").strip()
-    SMTP_PASSWORD = (os.environ.get("SMTP_PASSWORD") or "").strip()
+    SMTP_USER = (os.environ.get("SMTP_USER") or "").strip().strip('"').strip("'")
+    SMTP_PASSWORD = (os.environ.get("SMTP_PASSWORD") or "").strip().strip('"').strip("'")
 
     # Optional Cloudinary storage adapter
     CLOUDINARY_URL = (os.environ.get("CLOUDINARY_URL") or "").strip()

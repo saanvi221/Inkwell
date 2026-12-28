@@ -399,6 +399,7 @@ def login():
 @limiter.limit("3 per minute")
 def otp_request():
     """Request a 6-digit Email OTP for passwordless /login (anti-enumeration)."""
+    session.pop("_flashes", None)
     data = request.get_json(silent=True) or request.form
     raw_identifier = (data.get("identifier") or "").strip()
 

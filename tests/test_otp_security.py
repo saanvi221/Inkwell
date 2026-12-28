@@ -1,7 +1,8 @@
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from app.extensions import db
 from app.models import User
+from app.services.mail import send_email_otp as mail_send_email_otp
 from app.services.otp import canonicalize_email
 
 
@@ -86,3 +87,95 @@ def test_email_otp_login_lockout_after_five_wrong_attempts(client):
             ).status_code
             == 400
         )
+
+
+def test_email_provider_smtp_overrides_stale_resend_key_and_strips_app_password(app):
+    with app.app_context():
+        app.config.update(
+            EMAIL_PROVIDER="smtp",
+            RESEND_API_KEY="re_stale_key_should_be_ignored",
+            SMTP_HOST="smtp.gmail.com",
+            SMTP_PORT=465,
+            SMTP_USER="sender@gmail.com",
+            SMTP_PASSWORD="abcd efgh ijkl mnop",
+            MAIL_FROM="onboarding@resend.dev",
+        )
+        mock_server = MagicMock()
+        mock_ctx = MagicMock()
+        mock_ctx.__enter__.return_value = mock_server
+
+        with (
+            patch("app.services.mail.smtplib.SMTP_SSL", return_value=mock_ctx) as ssl_cls,
+            patch("app.services.mail.urllib.request.urlopen") as resend_call,
+        ):
+            ok, provider = mail_send_email_otp("user@gmail.com", "654321")
+            assert ok is True
+            assert provider == "gmail-smtp"
+            ssl_cls.assert_called_once()
+            resend_call.assert_not_called()
+            # App password spaces stripped before login
+            mock_server.login.assert_called_once_with("sender@gmail.com", "abcdefghijklmnop")
+            # Resend sandbox sender falls back to SMTP_USER
+            sent_msg = mock_server.send_message.call_args[0][0]
+            assert sent_msg["From"] == "Inkwell <sender@gmail.com>"
+
+
+def test_smtp_port_587_uses_starttls_and_blank_from_uses_smtp_user(app):
+    with app.app_context():
+        app.config.update(
+            EMAIL_PROVIDER="smtp",
+            SMTP_HOST="smtp.gmail.com",
+            SMTP_PORT=587,
+            SMTP_USER="sender@gmail.com",
+            SMTP_PASSWORD="  qrst uvwx yzab cdef  ",
+            MAIL_FROM="",
+        )
+        mock_server = MagicMock()
+        mock_ctx = MagicMock()
+        mock_ctx.__enter__.return_value = mock_server
+
+        with (
+            patch("app.services.mail.smtplib.SMTP", return_value=mock_ctx) as smtp_cls,
+            patch("app.services.mail.smtplib.SMTP_SSL") as ssl_cls,
+        ):
+            ok, provider = mail_send_email_otp("reader@example.com", "112233")
+            assert ok is True
+            assert provider == "gmail-smtp"
+            smtp_cls.assert_called_once()
+            ssl_cls.assert_not_called()
+            mock_server.starttls.assert_called_once()
+            mock_server.login.assert_called_once_with("sender@gmail.com", "qrstuvwxyzabcdef")
+            sent_msg = mock_server.send_message.call_args[0][0]
+            assert sent_msg["From"] == "Inkwell <sender@gmail.com>"
+
+
+def test_dotted_gmail_canonical_otp_end_to_end(client, app):
+    captured = {}
+
+    def fake_send(email, code, display_name=None):
+        captured["email"] = email
+        captured["code"] = code
+        return True, "gmail-smtp"
+
+    dotted = "saanvimishra.x.c.10156@gmail.com"
+    with patch("app.services.otp.send_email_otp", side_effect=fake_send):
+        req_resp = client.post("/auth/otp/request", json={"identifier": dotted})
+        assert req_resp.status_code == 200
+        # Real dotted email is used for delivery
+        assert captured["email"] == dotted
+
+        ver_resp = client.post(
+            "/auth/otp/verify",
+            json={"identifier": dotted, "code": captured["code"]},
+        )
+        assert ver_resp.status_code == 200
+        assert ver_resp.get_json()["ok"] is True
+
+    with app.app_context():
+        user = (
+            db.session.query(User)
+            .filter_by(email_canonical="saanvimishraxc10156@gmail.com")
+            .one()
+        )
+        assert user.email == dotted
+        assert user.email_verified_at is not None

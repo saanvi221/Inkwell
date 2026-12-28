@@ -183,7 +183,13 @@ def issue_email_otp(normalized_email: str, canonical_email: str) -> dict:
     _store_setex(_otp_key(canonical_email), ttl_secs, record)
     _store_setex(cd_key, cd_secs, "1")
 
-    sent, provider = send_email_otp(normalized_email, code)
+    try:
+        sent, provider = send_email_otp(normalized_email, code)
+    except Exception as exc:
+        current_app.logger.warning(
+            "Email OTP delivery failed: %s: %s", type(exc).__name__, str(exc)
+        )
+        sent, provider = False, "smtp-exception"
     if not sent:
         return {
             "ok": False,
